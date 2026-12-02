@@ -153,19 +153,31 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
       "SELECT COUNT(*) AS count FROM participants",
     ).one().count;
 
+    const room = this.ctx.storage.sql.exec<{
+      groupId: string;
+      creatorName: string;
+      telegramMessageId?: number;
+    }>(
+      "SELECT group_id AS groupId, creator_name AS creatorName, telegram_message_id AS telegramMessageId FROM room LIMIT 1",
+    ).toArray()[0];
+
     if (count > 0) {
       await this.ctx.storage.setAlarm(now + 120_000);
+      if (room?.telegramMessageId) {
+        await fetch("https://api.telegram.org/bot" + this.env.BOT_TOKEN + "/editMessageText", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            chat_id: room.groupId,
+            message_id: room.telegramMessageId,
+            text: "Голосовая комната\\nСоздатель: " + room.creatorName + "\\nУчастников: " + count + "/4",
+          }),
+        }).catch(() => undefined);
+      }
       return;
     }
 
     this.ctx.storage.sql.exec("UPDATE room SET status = 'closed'");
-    const room = this.ctx.storage.sql.exec<{
-      groupId: string;
-      telegramMessageId?: number;
-    }>(
-      "SELECT group_id AS groupId, telegram_message_id AS telegramMessageId FROM room LIMIT 1",
-    ).toArray()[0];
-
     if (room?.telegramMessageId) {
       await fetch("https://api.telegram.org/bot" + this.env.BOT_TOKEN + "/editMessageText", {
         method: "POST",
