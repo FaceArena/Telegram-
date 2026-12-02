@@ -6,7 +6,6 @@ import { createRoomSessionToken, verifyRoomSessionToken } from "./security/sessi
 export interface Env {
   ROOMS: DurableObjectNamespace<RoomCoordinator>;
   BOT_TOKEN: string;
-  BOT_USERNAME: string;
   MINI_APP_URL: string;
   TELEGRAM_WEBHOOK_SECRET: string;
   ROOM_SESSION_SECRET: string;
