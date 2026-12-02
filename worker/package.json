@@ -1,0 +1,15 @@
+{
+  "name": "telegram-voice-rooms-worker",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20261203.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.0.0"
+  }
+}
