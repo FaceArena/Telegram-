@@ -228,7 +228,7 @@ var RoomCoordinator = class extends DurableObject {
     const now = Date.now();
     this.ctx.storage.sql.exec(
       "UPDATE participants SET revoking = 1 WHERE last_seen < ? AND revoking = 0",
-      now - 12e4
+      now - 3e5
     );
     const stale = this.ctx.storage.sql.exec(
       "SELECT user_id AS userId, last_seen AS lastSeen FROM participants WHERE revoking = 1"
