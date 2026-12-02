@@ -553,6 +553,7 @@
     let participantCount = 1;
     let liveRoom = null;
     let livekitModule = null;
+    let roomSessionToken = null;
     let heartbeatTimer = null;
     let isLeaving = false;
     const apiBase = (document.querySelector('meta[name="voice-rooms-api"]')?.content || window.VOICE_ROOMS_API || window.location.origin).replace(/\/+$/, '');
@@ -754,6 +755,7 @@
           if (payload.error === 'ROOM_CLOSED') throw new Error('Комната уже закрыта');
           throw new Error(payload.message || payload.error || 'Не удалось войти в комнату');
         }
+        roomSessionToken = payload.sessionToken;
         livekitModule = await import('https://cdn.jsdelivr.net/npm/livekit-client/dist/livekit-client.esm.mjs');
         const { Room, RoomEvent, Track } = livekitModule;
         liveRoom = new Room({ adaptiveStream: true, dynacast: true });
@@ -768,7 +770,7 @@
           try {
             const beat = await fetch(apiBase + '/api/rooms/' + roomId + '/heartbeat', {
               method: 'POST',
-              headers: { 'X-Telegram-Init-Data': initData }
+              headers: { 'X-Room-Session': roomSessionToken }
             });
             if (beat.status === 409 || beat.status === 410) {
               showToast('Комната завершена');
@@ -777,6 +779,10 @@
           } catch (error) {}
         }, 30000);
       } catch (error) {
+        if (roomSessionToken && match) {
+          fetch(apiBase + '/api/rooms/' + match[1] + '/leave', { method: 'POST', headers: { 'X-Room-Session': roomSessionToken }, keepalive: true }).catch(() => {});
+          roomSessionToken = null;
+        }
         showToast(error instanceof Error ? error.message : 'Не удалось подключиться', 3500);
       }
     }
@@ -785,6 +791,7 @@
       haptic(); anim('mic', 'a-pop');
       if (!liveRoom) { showToast('Подключение к комнате ещё не готово'); return; }
       try {
+        document.querySelectorAll('audio.remote-audio').forEach(el => el.play?.().catch(() => {}));
         isMuted = !isMuted;
         await liveRoom.localParticipant.setMicrophoneEnabled(!isMuted);
         updateMicUI();
@@ -821,7 +828,7 @@
       document.querySelectorAll('audio, video').forEach(el => {
         if (el !== selfVideo) el.muted = !isSoundOn;
       });
-      if (audioCtx) { isSoundOn ? audioCtx.resume() : null; }
+      // Audio elements are unmuted here; the browser may require this user gesture to start playback.
     }
 
     document.getElementById('soundBtn').addEventListener('click', () => {
@@ -870,7 +877,7 @@
           if (initData && match) {
             await fetch(apiBase + '/api/rooms/' + match[1] + '/leave', {
               method: 'POST',
-              headers: { 'X-Telegram-Init-Data': initData },
+              headers: { 'X-Room-Session': roomSessionToken },
               keepalive: true
             });
           }
@@ -895,10 +902,10 @@
       if (!liveRoom || !tg?.initData) return;
       const startParam = tg?.initDataUnsafe?.start_param;
       const match = typeof startParam === 'string' ? startParam.match(/^vr_([a-f0-9]{32})$/) : null;
-      if (match) {
+      if (match && roomSessionToken) {
         fetch(apiBase + '/api/rooms/' + match[1] + '/leave', {
           method: 'POST',
-          headers: { 'X-Telegram-Init-Data': tg.initData },
+          headers: { 'X-Room-Session': roomSessionToken },
           keepalive: true
         }).catch(() => {});
       }
