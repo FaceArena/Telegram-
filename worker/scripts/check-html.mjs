@@ -11,4 +11,30 @@ if (inlineScripts.length === 0) {
 }
 
 new Script(inlineScripts.at(-1), { filename: "voice-chat.html:inline-script" });
-process.stdout.write("voice-chat.html inline JavaScript syntax: OK\n");
+
+const requiredMarkup = [
+  'id="audioSettingsSheet"',
+  'id="microphoneSelect"',
+  'id="speakerSelect"',
+  'id="micLoadingSpinner"',
+];
+for (const marker of requiredMarkup) {
+  if (!html.includes(marker)) throw new Error(`Missing audio UI element: ${marker}`);
+}
+
+const requiredBehavior = [
+  "navigator.mediaDevices.enumerateDevices()",
+  "switchActiveDevice('audioinput'",
+  "switchActiveDevice('audiooutput'",
+  "is-connecting",
+];
+for (const marker of requiredBehavior) {
+  if (!inlineScripts.at(-1).includes(marker)) {
+    throw new Error(`Missing audio device / connection behavior: ${marker}`);
+  }
+}
+
+if (inlineScripts.at(-1).includes('let isSoundOn = true')) {
+  throw new Error("Legacy sound mute toggle must be replaced by audio device selection");
+}
+process.stdout.write("voice-chat.html syntax and audio device UI: OK\\n");
