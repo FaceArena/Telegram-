@@ -516,40 +516,95 @@
       .bar.is-connecting .mic-loading-spinner { animation: none; }
     }
 
-    /* Three-dot actions menu — compact iOS glass */
+    /* Three-dot actions menu — fluid iOS liquid glass */
     .room-menu-sheet {
       position: fixed; inset: 0; z-index: 130; display: flex; align-items: flex-start;
       justify-content: flex-start; padding: calc(var(--safe-top) + 52px) 12px 16px;
-      background: rgba(0,0,0,.22); opacity: 0; pointer-events: none;
-      transition: opacity .22s ease;
+      background: rgba(8,10,14,0); opacity: 0; pointer-events: none;
+      -webkit-backdrop-filter: blur(0); backdrop-filter: blur(0);
+      transition: opacity .38s cubic-bezier(.22,1,.36,1), background .42s ease,
+        -webkit-backdrop-filter .42s ease, backdrop-filter .42s ease;
     }
-    .room-menu-sheet.show { opacity: 1; pointer-events: auto; }
+    .room-menu-sheet.show {
+      opacity: 1; pointer-events: auto; background: rgba(8,10,14,.16);
+      -webkit-backdrop-filter: blur(7px); backdrop-filter: blur(7px);
+    }
     .room-menu-card {
-      width: min(326px, calc(100vw - 24px)); overflow: hidden; padding: 5px 0;
-      border: 1px solid rgba(255,255,255,.16); border-radius: 20px;
-      background: rgba(48,48,51,.68);
-      backdrop-filter: blur(42px) saturate(190%);
-      -webkit-backdrop-filter: blur(42px) saturate(190%);
-      box-shadow: 0 12px 38px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.08);
-      transform: translateY(-7px) scale(.975); transform-origin: top left;
-      transition: transform .25s cubic-bezier(.2,.8,.2,1);
+      position: relative; isolation: isolate; width: min(326px, calc(100vw - 24px));
+      overflow: hidden; padding: 5px 0; border: 1px solid rgba(255,255,255,.2);
+      border-radius: 21px;
+      background: linear-gradient(145deg, rgba(112,116,124,.58), rgba(43,45,50,.72) 48%, rgba(30,32,36,.78));
+      -webkit-backdrop-filter: blur(38px) saturate(205%); backdrop-filter: blur(38px) saturate(205%);
+      box-shadow: 0 18px 48px rgba(0,0,0,.34), 0 2px 8px rgba(0,0,0,.16),
+        inset 0 1px 0 rgba(255,255,255,.22), inset 0 -1px 0 rgba(255,255,255,.045);
+      opacity: 0; filter: blur(8px); transform: translate3d(0,-13px,0) scale(.94);
+      transform-origin: top left; will-change: transform, opacity, filter;
+      transition: transform .48s cubic-bezier(.16,1,.3,1), opacity .28s ease,
+        filter .42s cubic-bezier(.16,1,.3,1);
     }
-    .room-menu-sheet.show .room-menu-card { transform: translateY(0) scale(1); }
+    .room-menu-card::before {
+      content: ""; position: absolute; z-index: -1; inset: -55% -35%;
+      pointer-events: none; opacity: 0;
+      background: radial-gradient(ellipse at 28% 18%, rgba(255,255,255,.22), transparent 46%),
+        linear-gradient(115deg, transparent 32%, rgba(255,255,255,.075) 48%, transparent 64%);
+      transform: translate3d(-8%, -4%, 0) rotate(-8deg);
+      transition: opacity .4s ease, transform .85s cubic-bezier(.16,1,.3,1);
+    }
+    .room-menu-sheet.show .room-menu-card {
+      opacity: 1; filter: blur(0); transform: translate3d(0,0,0) scale(1);
+    }
+    .room-menu-sheet.show .room-menu-card::before {
+      opacity: 1; transform: translate3d(0,0,0) rotate(0);
+    }
     .room-menu-item {
-      width: 100%; min-height: 54px; display: flex; align-items: center; gap: 16px;
-      padding: 9px 17px; border: 0; background: transparent; color: #fff;
+      position: relative; width: 100%; min-height: 52px; display: flex; align-items: center;
+      gap: 15px; padding: 8px 17px; border: 0; background: transparent; color: #fff;
       text-align: left; font: inherit; font-size: 16px; font-weight: 520;
-      letter-spacing: -.2px; cursor: pointer;
-      transition: background .15s ease, opacity .15s ease;
+      letter-spacing: -.25px; cursor: pointer;
+      transition: background .2s ease, transform .28s cubic-bezier(.16,1,.3,1);
+      -webkit-tap-highlight-color: transparent;
     }
-    .room-menu-item:active { background: rgba(255,255,255,.11); }
+    .room-menu-item:active { background: rgba(255,255,255,.13); transform: scale(.985); }
     .room-menu-item:disabled { opacity: .42; }
     .room-menu-icon { width: 26px; height: 26px; flex: 0 0 26px; display: grid; place-items: center; }
     .room-menu-icon svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
     .room-menu-item.danger { color: #ff6259; }
-    .room-menu-separator { height: 1px; margin: 4px 15px; background: rgba(255,255,255,.13); }
+    .room-menu-separator { height: 1px; margin: 4px 15px; background: rgba(255,255,255,.14); }
+    .room-menu-item.primary-action { min-height: 56px; font-weight: 600; }
+    .room-menu-item.primary-action .room-menu-icon { color: #63a8ff; }
+    .room-menu-item.primary-action.is-active { color: #75b5ff; }
     @media (prefers-reduced-motion: reduce) {
-      .room-menu-sheet, .room-menu-card { transition: none; }
+      .room-menu-sheet, .room-menu-card, .room-menu-card::before, .room-menu-item { transition: none; }
+    }
+
+    .screen-share-viewer {
+      display: none; position: relative; width: 100%; margin: 0 0 14px; overflow: hidden;
+      border: 1px solid rgba(255,255,255,.12); border-radius: 18px;
+      background: #08090b; box-shadow: 0 10px 30px rgba(0,0,0,.24);
+    }
+    .screen-share-viewer.show { display: block; animation: shareViewerIn .42s cubic-bezier(.16,1,.3,1) both; }
+    .screen-share-viewer video {
+      display: block; width: 100%; max-height: min(58vh, 460px); object-fit: contain;
+      background: #050505; cursor: zoom-in;
+    }
+    .screen-share-viewer.expanded {
+      position: fixed; z-index: 140; inset: 12px; width: auto; margin: 0;
+      display: flex; flex-direction: column; justify-content: center;
+      background: rgba(0,0,0,.96); border-radius: 16px;
+    }
+    .screen-share-viewer.expanded video { max-height: calc(100% - 48px); object-fit: contain; cursor: zoom-out; }
+    .screen-share-caption {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 10px 13px; color: rgba(255,255,255,.92); font-size: 13px;
+      background: rgba(28,29,32,.92);
+    }
+    .screen-share-close {
+      border: 0; padding: 4px 8px; border-radius: 9px;
+      color: #fff; background: rgba(255,255,255,.12); font: inherit;
+    }
+    @keyframes shareViewerIn {
+      from { opacity: 0; transform: translateY(12px) scale(.985); filter: blur(5px); }
+      to { opacity: 1; transform: none; filter: blur(0); }
     }
 
     /* Toast */
@@ -624,6 +679,7 @@
         <video class="video-preview" id="selfVideo" autoplay muted playsinline></video>
 
         <div class="divider"></div>
+        <div class="screen-share-viewer" id="screenShareViewer" aria-label="Демонстрация экрана"><video id="screenShareVideo" autoplay playsinline muted></video><div class="screen-share-caption"><span id="screenShareCaptionText">Демонстрация экрана</span><button class="screen-share-close" id="screenShareExpand" type="button">Развернуть</button></div></div>
         <div class="remote-participants" id="remoteParticipants"></div>
 
         <div class="invite-row" id="inviteBtn">
@@ -694,6 +750,10 @@
   <div class="toast" id="toast"></div>
   <div class="room-menu-sheet" id="roomMenuSheet" role="dialog" aria-modal="true" aria-label="Действия комнаты">
     <div class="room-menu-card">
+      <button class="room-menu-item primary-action" id="screenShareMenuItem" type="button">
+        <span class="room-menu-icon"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4m-3-9 3-3 3 3"/></svg></span>
+        <span id="screenShareMenuLabel">Демонстрация экрана</span>
+      </button>
       <button class="room-menu-item" id="manageParticipantsMenuItem" type="button">
         <span class="room-menu-icon"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20v-1.4A4.6 4.6 0 0 1 7.6 14h2.8a4.6 4.6 0 0 1 4.6 4.6V20"/><path d="m17 9 4 4m0-4-4 4"/></svg></span>
         <span>Управление участниками</span>
@@ -701,10 +761,6 @@
       <button class="room-menu-item" id="soundMenuItem" type="button">
         <span class="room-menu-icon"><svg viewBox="0 0 24 24"><path d="M3 10v4h4l5 4V6l-5 4H3Z"/><path d="M16 9a5 5 0 0 1 0 6m2.5-8.5a8.5 8.5 0 0 1 0 11"/></svg></span>
         <span>Звук и устройства</span>
-      </button>
-      <button class="room-menu-item" id="screenShareMenuItem" type="button">
-        <span class="room-menu-icon"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4m-3-9 3-3 3 3"/></svg></span>
-        <span id="screenShareMenuLabel">Демонстрация экрана</span>
       </button>
       <div class="room-menu-separator"></div>
       <button class="room-menu-item danger" id="leaveMenuItem" type="button">
@@ -1162,15 +1218,25 @@
           document.body.appendChild(element);
           element.play?.().catch(() => showToast('Нажмите на экран, чтобы включить звук'));
         } else if (track.kind === Track.Kind.Video) {
-          element.className = 'remote-video';
           element.autoplay = true;
           element.playsInline = true;
           element.muted = true;
-          item.videoWrap.appendChild(element);
+          if (publication.source === Track.Source.ScreenShare) {
+            attachScreenShareViewer(element, participant);
+          } else {
+            element.className = 'remote-video';
+            item.videoWrap.appendChild(element);
+          }
           element.play?.().catch(() => {});
         }
       });
-      room.on(RoomEvent.TrackUnsubscribed, track => track.detach().forEach(element => element.remove()));
+      room.on(RoomEvent.TrackUnsubscribed, (track, publication, participant) => {
+        if (publication?.source === Track.Source.ScreenShare) clearScreenShareViewer();
+        track.detach().forEach(element => element.remove());
+      });
+      room.on(RoomEvent.LocalTrackUnpublished, (publication) => {
+        if (publication.source === Track.Source.ScreenShare) setScreenShareMenuState(false);
+      });
       room.on(RoomEvent.ActiveSpeakersChanged, speakers => {
         const activeIds = new Set(speakers.map(participant => String(participant.identity)));
         const localId = String(telegramLaunchUser?.id || '');
@@ -1556,16 +1622,44 @@
     const manageParticipantsMenuItem = document.getElementById('manageParticipantsMenuItem');
     const screenShareMenuItem = document.getElementById('screenShareMenuItem');
     const screenShareMenuLabel = document.getElementById('screenShareMenuLabel');
+    const screenShareViewer = document.getElementById('screenShareViewer');
+    const screenShareVideo = document.getElementById('screenShareVideo');
+    const screenShareCaptionText = document.getElementById('screenShareCaptionText');
+    const screenShareExpand = document.getElementById('screenShareExpand');
     let isScreenSharing = false;
-    const canShareScreen = Boolean(navigator.mediaDevices?.getDisplayMedia);
+    const canShareScreen = Boolean(navigator.mediaDevices?.getDisplayMedia)
+      || Boolean(window.isSecureContext && navigator.mediaDevices?.getDisplayMedia);
 
+    function setScreenShareMenuState(active) {
+      isScreenSharing = Boolean(active);
+      screenShareMenuLabel.textContent = isScreenSharing ? 'Остановить демонстрацию' : 'Демонстрация экрана';
+      screenShareMenuItem.classList.toggle('is-active', isScreenSharing);
+    }
+    function attachScreenShareViewer(element, participant) {
+      screenShareVideo.srcObject = element.srcObject || null;
+      if (!screenShareVideo.srcObject) {
+        const stream = new MediaStream();
+        element.srcObject?.getTracks?.().forEach(track => stream.addTrack(track));
+        if (stream.getTracks().length) screenShareVideo.srcObject = stream;
+      }
+      screenShareCaptionText.textContent = (participant.name || 'Участник') + ' демонстрирует экран';
+      screenShareViewer.classList.add('show');
+      screenShareExpand.textContent = 'Развернуть';
+    }
+    function clearScreenShareViewer() {
+      screenShareVideo.pause();
+      screenShareVideo.srcObject = null;
+      screenShareViewer.classList.remove('show', 'expanded');
+      screenShareExpand.textContent = 'Развернуть';
+    }
     function closeRoomMenu() {
       roomMenuSheet.classList.remove('show');
     }
     function openRoomMenu() {
       manageParticipantsMenuItem.hidden = !canManageRoom;
-      screenShareMenuItem.disabled = !canShareScreen;
-      screenShareMenuItem.title = canShareScreen ? '' : 'Демонстрация экрана не поддерживается этим браузером';
+      const supported = Boolean(navigator.mediaDevices?.getDisplayMedia);
+      screenShareMenuItem.disabled = !supported && !isScreenSharing;
+      screenShareMenuItem.title = supported ? '' : 'В этом Telegram Mini App браузер не предоставляет захват экрана';
       roomMenuSheet.classList.add('show');
       haptic();
     }
@@ -1586,19 +1680,35 @@
       openAudioSettings();
     });
     screenShareMenuItem.addEventListener('click', async () => {
-      if (!canShareScreen || !liveRoom || !livekitModule) {
-        showToast('Демонстрация экрана недоступна на этом устройстве');
+      if (!liveRoom || !livekitModule) {
+        showToast('Сначала подключитесь к комнате');
+        return;
+      }
+      if (!navigator.mediaDevices?.getDisplayMedia && !isScreenSharing) {
+        showToast('Захват экрана не поддерживается в этом Telegram Mini App');
         return;
       }
       try {
-        await liveRoom.localParticipant.setScreenShareEnabled(!isScreenSharing);
-        isScreenSharing = !isScreenSharing;
-        screenShareMenuLabel.textContent = isScreenSharing ? 'Остановить демонстрацию' : 'Демонстрация экрана';
+        const nextState = !isScreenSharing;
+        await liveRoom.localParticipant.setScreenShareEnabled(nextState, {
+          audio: false, contentHint: 'detail', video: { frameRate: 15 }
+        });
+        setScreenShareMenuState(nextState);
         closeRoomMenu();
-        showToast(isScreenSharing ? 'Демонстрация экрана запущена' : 'Демонстрация экрана остановлена');
+        showToast(nextState ? 'Демонстрация экрана запущена' : 'Демонстрация экрана остановлена');
       } catch (error) {
-        showToast('Не удалось запустить демонстрацию экрана. Проверьте поддержку браузера.');
+        if (error?.name !== 'NotAllowedError' && error?.name !== 'AbortError') {
+          showToast('Не удалось запустить демонстрацию экрана в этом браузере');
+        }
       }
+    });
+    screenShareExpand.addEventListener('click', () => {
+      const expanded = screenShareViewer.classList.toggle('expanded');
+      screenShareExpand.textContent = expanded ? 'Свернуть' : 'Развернуть';
+    });
+    screenShareVideo.addEventListener('click', () => {
+      const expanded = screenShareViewer.classList.toggle('expanded');
+      screenShareExpand.textContent = expanded ? 'Свернуть' : 'Развернуть';
     });
     document.getElementById('leaveMenuItem').addEventListener('click', () => {
       closeRoomMenu();
