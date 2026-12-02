@@ -138,7 +138,6 @@ var RoomCoordinator = class extends DurableObject {
       now,
       input.livekitRoomName
     );
-    await this.ctx.storage.setAlarm(now + 12 * 60 * 60 * 1e3);
     return (await this.getSnapshot()).room;
   }
   async setTelegramMessageId(messageId) {
@@ -266,7 +265,18 @@ var RoomCoordinator = class extends DurableObject {
           body: JSON.stringify({
             chat_id: room.groupId,
             message_id: room.telegramMessageId,
-            text: "\u0413\u043E\u043B\u043E\u0441\u043E\u0432\u0430\u044F \u043A\u043E\u043C\u043D\u0430\u0442\u0430\n\u0421\u043E\u0437\u0434\u0430\u0442\u0435\u043B\u044C: " + room.creatorName + "\n\u0423\u0447\u0430\u0441\u0442\u043D\u0438\u043A\u043E\u0432: " + count + "/4"
+            text: "\u0413\u043E\u043B\u043E\u0441\u043E\u0432\u0430\u044F \u043A\u043E\u043C\u043D\u0430\u0442\u0430 \u0430\u043A\u0442\u0438\u0432\u043D\u0430 \u2014 \u043C\u043E\u0436\u043D\u043E \u043F\u0440\u0438\u0441\u043E\u0435\u0434\u0438\u043D\u0438\u0442\u044C\u0441\u044F\n\u0421\u043E\u0437\u0434\u0430\u0442\u0435\u043B\u044C: " + room.creatorName + "\n\u0423\u0447\u0430\u0441\u0442\u043D\u0438\u043A\u043E\u0432: " + count + "/4",
+            reply_markup: {
+              inline_keyboard: [[{
+                text: "\u041F\u0435\u0440\u0435\u0439\u0442\u0438 \u0432 \u043A\u043E\u043C\u043D\u0430\u0442\u0443",
+                url: (() => {
+                  const launchUrl = new URL(this.roomEnv.MINI_APP_URL);
+                  const roomId = this.ctx.storage.sql.exec("SELECT room_id AS roomId FROM room LIMIT 1").one().roomId;
+                  launchUrl.searchParams.set("startapp", "vr_" + roomId);
+                  return launchUrl.toString();
+                })()
+              }]]
+            }
           })
         }).catch(() => void 0);
       }
@@ -281,7 +291,8 @@ var RoomCoordinator = class extends DurableObject {
         body: JSON.stringify({
           chat_id: room.groupId,
           message_id: room.telegramMessageId,
-          text: "\u0413\u043E\u043B\u043E\u0441\u043E\u0432\u0430\u044F \u043A\u043E\u043C\u043D\u0430\u0442\u0430 \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u0430"
+          text: "\u0413\u043E\u043B\u043E\u0441\u043E\u0432\u0430\u044F \u043A\u043E\u043C\u043D\u0430\u0442\u0430 \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u0430",
+          reply_markup: { inline_keyboard: [] }
         })
       }).catch(() => void 0);
     }
@@ -511,7 +522,7 @@ async function handleTelegramWebhook(request, env) {
     launchUrl.searchParams.set("startapp", "vr_" + roomId);
     const sent = await telegramApi(env, "sendMessage", {
       chat_id: message.chat.id,
-      text: "\u0413\u043E\u043B\u043E\u0441\u043E\u0432\u0430\u044F \u043A\u043E\u043C\u043D\u0430\u0442\u0430 \u0441\u043E\u0437\u0434\u0430\u043D\u0430\n\u0421\u043E\u0437\u0434\u0430\u0442\u0435\u043B\u044C: " + name + "\n\u0423\u0447\u0430\u0441\u0442\u043D\u0438\u043A\u043E\u0432: 0/4",
+      text: "\u0413\u043E\u043B\u043E\u0441\u043E\u0432\u0430\u044F \u043A\u043E\u043C\u043D\u0430\u0442\u0430 \u0430\u043A\u0442\u0438\u0432\u043D\u0430 \u2014 \u043C\u043E\u0436\u043D\u043E \u043F\u0440\u0438\u0441\u043E\u0435\u0434\u0438\u043D\u0438\u0442\u044C\u0441\u044F\n\u0421\u043E\u0437\u0434\u0430\u0442\u0435\u043B\u044C: " + name + "\n\u0423\u0447\u0430\u0441\u0442\u043D\u0438\u043A\u043E\u0432: 0/4",
       reply_to_message_id: message.message_id,
       reply_markup: {
         inline_keyboard: [[{ text: "\u041F\u0435\u0440\u0435\u0439\u0442\u0438 \u0432 \u043A\u043E\u043C\u043D\u0430\u0442\u0443", url: launchUrl.toString() }]]
@@ -527,11 +538,17 @@ async function handleTelegramWebhook(request, env) {
 async function updateGroupCard(env, snapshot) {
   if (!snapshot.room.telegramMessageId) return;
   const closed = snapshot.room.status === "closed";
-  const text = closed ? "\u0413\u043E\u043B\u043E\u0441\u043E\u0432\u0430\u044F \u043A\u043E\u043C\u043D\u0430\u0442\u0430 \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u0430" : "\u0413\u043E\u043B\u043E\u0441\u043E\u0432\u0430\u044F \u043A\u043E\u043C\u043D\u0430\u0442\u0430\n\u0421\u043E\u0437\u0434\u0430\u0442\u0435\u043B\u044C: " + snapshot.room.creatorName + "\n\u0423\u0447\u0430\u0441\u0442\u043D\u0438\u043A\u043E\u0432: " + snapshot.participants.length + "/4";
+  const text = closed ? "\u0413\u043E\u043B\u043E\u0441\u043E\u0432\u0430\u044F \u043A\u043E\u043C\u043D\u0430\u0442\u0430 \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u0430" : "\u0413\u043E\u043B\u043E\u0441\u043E\u0432\u0430\u044F \u043A\u043E\u043C\u043D\u0430\u0442\u0430 \u0430\u043A\u0442\u0438\u0432\u043D\u0430 \u2014 \u043C\u043E\u0436\u043D\u043E \u043F\u0440\u0438\u0441\u043E\u0435\u0434\u0438\u043D\u0438\u0442\u044C\u0441\u044F\n\u0421\u043E\u0437\u0434\u0430\u0442\u0435\u043B\u044C: " + snapshot.room.creatorName + "\n\u0423\u0447\u0430\u0441\u0442\u043D\u0438\u043A\u043E\u0432: " + snapshot.participants.length + "/4";
+  const replyMarkup = closed ? { inline_keyboard: [] } : (() => {
+    const launchUrl = new URL(env.MINI_APP_URL);
+    launchUrl.searchParams.set("startapp", "vr_" + snapshot.room.roomId);
+    return { inline_keyboard: [[{ text: "\u041F\u0435\u0440\u0435\u0439\u0442\u0438 \u0432 \u043A\u043E\u043C\u043D\u0430\u0442\u0443", url: launchUrl.toString() }]] };
+  })();
   await telegramApi(env, "editMessageText", {
     chat_id: snapshot.room.groupId,
     message_id: snapshot.room.telegramMessageId,
-    text
+    text,
+    reply_markup: replyMarkup
   }).catch(() => void 0);
 }
 function roomStub(env, roomId) {
