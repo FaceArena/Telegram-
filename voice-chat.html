@@ -516,6 +516,40 @@
       .bar.is-connecting .mic-loading-spinner { animation: none; }
     }
 
+    /* Three-dot actions menu */
+    .room-menu-sheet {
+      position: fixed; inset: 0; z-index: 130; display: flex; align-items: flex-start;
+      justify-content: center; padding: calc(var(--safe-top) + 58px) 12px 18px;
+      background: rgba(0,0,0,.52); opacity: 0; pointer-events: none;
+      transition: opacity .24s ease;
+    }
+    .room-menu-sheet.show { opacity: 1; pointer-events: auto; }
+    .room-menu-card {
+      width: 100%; max-width: 480px; overflow: hidden; padding: 8px 0;
+      border: 1px solid rgba(255,255,255,.1); border-radius: 22px;
+      background: rgba(35,35,37,.96); backdrop-filter: blur(28px) saturate(170%);
+      -webkit-backdrop-filter: blur(28px) saturate(170%);
+      box-shadow: 0 20px 64px rgba(0,0,0,.48);
+      transform: translateY(-10px) scale(.985); transform-origin: top center;
+      transition: transform .28s cubic-bezier(.2,.8,.2,1);
+    }
+    .room-menu-sheet.show .room-menu-card { transform: translateY(0) scale(1); }
+    .room-menu-item {
+      width: 100%; min-height: 66px; display: flex; align-items: center; gap: 20px;
+      padding: 12px 22px; border: 0; background: transparent; color: #fff;
+      text-align: left; font: inherit; font-size: 19px; font-weight: 550;
+      cursor: pointer; transition: background .16s ease, opacity .16s ease;
+    }
+    .room-menu-item:active { background: rgba(255,255,255,.09); }
+    .room-menu-item:disabled { opacity: .42; }
+    .room-menu-icon { width: 30px; height: 30px; flex: 0 0 30px; display: grid; place-items: center; }
+    .room-menu-icon svg { width: 27px; height: 27px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .room-menu-item.danger { color: #ff6259; }
+    .room-menu-separator { height: 1px; margin: 5px 20px; background: rgba(255,255,255,.09); }
+    @media (prefers-reduced-motion: reduce) {
+      .room-menu-sheet, .room-menu-card { transition: none; }
+    }
+
     /* Toast */
     .toast {
       position: fixed;
@@ -656,6 +690,27 @@
 
 
   <div class="toast" id="toast"></div>
+  <div class="room-menu-sheet" id="roomMenuSheet" role="dialog" aria-modal="true" aria-label="Действия комнаты">
+    <div class="room-menu-card">
+      <button class="room-menu-item" id="manageParticipantsMenuItem" type="button">
+        <span class="room-menu-icon"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20v-1.4A4.6 4.6 0 0 1 7.6 14h2.8a4.6 4.6 0 0 1 4.6 4.6V20"/><path d="m17 9 4 4m0-4-4 4"/></svg></span>
+        <span>Управление участниками</span>
+      </button>
+      <button class="room-menu-item" id="soundMenuItem" type="button">
+        <span class="room-menu-icon"><svg viewBox="0 0 24 24"><path d="M3 10v4h4l5 4V6l-5 4H3Z"/><path d="M16 9a5 5 0 0 1 0 6m2.5-8.5a8.5 8.5 0 0 1 0 11"/></svg></span>
+        <span>Звук и устройства</span>
+      </button>
+      <button class="room-menu-item" id="screenShareMenuItem" type="button">
+        <span class="room-menu-icon"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4m-3-9 3-3 3 3"/></svg></span>
+        <span id="screenShareMenuLabel">Демонстрация экрана</span>
+      </button>
+      <div class="room-menu-separator"></div>
+      <button class="room-menu-item danger" id="leaveMenuItem" type="button">
+        <span class="room-menu-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m0-6-6 6"/></svg></span>
+        <span>Покинуть комнату</span>
+      </button>
+    </div>
+  </div>
   <div class="audio-settings-sheet" id="audioSettingsSheet" role="dialog" aria-modal="true" aria-label="Настройки звука">
     <div class="audio-settings-card">
       <div class="audio-settings-head">
@@ -1495,15 +1550,59 @@
       }
     }
 
-    document.getElementById('menuBtn').addEventListener('click', () => {
-      if (!canManageRoom) {
-        showToast('Управлять участниками может только создатель комнаты');
-        return;
-      }
+    const roomMenuSheet = document.getElementById('roomMenuSheet');
+    const manageParticipantsMenuItem = document.getElementById('manageParticipantsMenuItem');
+    const screenShareMenuItem = document.getElementById('screenShareMenuItem');
+    const screenShareMenuLabel = document.getElementById('screenShareMenuLabel');
+    let isScreenSharing = false;
+    const canShareScreen = Boolean(navigator.mediaDevices?.getDisplayMedia);
+
+    function closeRoomMenu() {
+      roomMenuSheet.classList.remove('show');
+    }
+    function openRoomMenu() {
+      manageParticipantsMenuItem.hidden = !canManageRoom;
+      screenShareMenuItem.disabled = !canShareScreen;
+      screenShareMenuItem.title = canShareScreen ? '' : 'Демонстрация экрана не поддерживается этим браузером';
+      roomMenuSheet.classList.add('show');
+      haptic();
+    }
+    document.getElementById('menuBtn').addEventListener('click', openRoomMenu);
+    roomMenuSheet.addEventListener('click', event => {
+      if (event.target === roomMenuSheet) closeRoomMenu();
+    });
+    manageParticipantsMenuItem.addEventListener('click', () => {
+      if (!canManageRoom) return;
       kickMode = !kickMode;
       document.body.classList.toggle('kick-mode', kickMode);
-      showToast(kickMode ? 'Нажмите красный минус рядом с участником' : 'Режим управления выключен');
+      closeRoomMenu();
+      showToast(kickMode ? 'Выберите участника для удаления' : 'Режим управления выключен');
       haptic();
+    });
+    document.getElementById('soundMenuItem').addEventListener('click', () => {
+      closeRoomMenu();
+      openAudioSettings();
+    });
+    screenShareMenuItem.addEventListener('click', async () => {
+      if (!canShareScreen || !liveRoom || !livekitModule) {
+        showToast('Демонстрация экрана недоступна на этом устройстве');
+        return;
+      }
+      try {
+        await liveRoom.localParticipant.setScreenShareEnabled(!isScreenSharing);
+        isScreenSharing = !isScreenSharing;
+        screenShareMenuLabel.textContent = isScreenSharing ? 'Остановить демонстрацию' : 'Демонстрация экрана';
+        closeRoomMenu();
+        showToast(isScreenSharing ? 'Демонстрация экрана запущена' : 'Демонстрация экрана остановлена');
+      } catch (error) {
+        showToast('Не удалось запустить демонстрацию экрана. Проверьте поддержку браузера.');
+      }
+    });
+    document.getElementById('leaveMenuItem').addEventListener('click', () => {
+      closeRoomMenu();
+      haptic();
+      showToast('Выход...');
+      leaveRoom(true);
     });
 
     document.getElementById('expandBtn').addEventListener('click', () => {
