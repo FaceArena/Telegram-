@@ -297,6 +297,16 @@ export default {
       return handleRoomRequest(request, env, match[1], match[2]);
     }
 
+    if (request.method === "GET" && url.pathname === "/setup/webhook") {
+      const webhookUrl = new URL("/telegram/webhook", request.url).toString();
+      const result = await telegramApi(env, "setWebhook", {
+        url: webhookUrl,
+        secret_token: env.TELEGRAM_WEBHOOK_SECRET,
+        allowed_updates: ["message"],
+      });
+      return json({ ok: true, webhook: result });
+    }
+
     if (request.method === "GET" && url.pathname === "/health") {
       return json({ ok: true, service: "telegram-voice-rooms" });
     }
