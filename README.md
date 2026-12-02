@@ -24,7 +24,6 @@ Set these as Worker secrets/variables (never commit real values):
 | `ROOM_SESSION_SECRET` | Secret | At least 32 random characters; signs room-scoped 12-hour sessions |
 | `LIVEKIT_API_KEY` | Secret | LiveKit API key |
 | `LIVEKIT_API_SECRET` | Secret | LiveKit API secret |
-| `BOT_USERNAME` | Variable | Bot username without @ |
 | `MINI_APP_URL` | Variable | Base Telegram Mini App link, e.g. `https://t.me/YourBot/voice` |
 | `LIVEKIT_URL` | Variable | LiveKit WebSocket URL, e.g. `wss://your-project.livekit.cloud` |
 | `APP_ORIGIN` | Variable | Exact HTTPS origin hosting the Mini App |
@@ -43,6 +42,7 @@ From `worker/`:
 
 ```sh
 npm install
+npm run check:html
 npm run typecheck
 npm test
 ```
