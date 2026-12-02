@@ -145,7 +145,7 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
     let closed = false;
     if (count === 0) {
       this.ctx.storage.sql.exec("UPDATE room SET status = 'closed'");
-      await this.ctx.storage.deleteAlarm();
+      await this.ctx.storage.setAlarm(Date.now() + 24 * 60 * 60 * 1000);
       closed = true;
     } else {
       await this.ctx.storage.setAlarm(Date.now() + 120_000);
@@ -154,6 +154,14 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
   }
 
   async alarm(): Promise<void> {
+    const roomState = this.ctx.storage.sql.exec<{ status: string }>(
+      "SELECT status FROM room LIMIT 1",
+    ).toArray()[0];
+    if (roomState?.status === "closed") {
+      await this.ctx.storage.deleteAll();
+      return;
+    }
+
     const now = Date.now();
     const stale = this.ctx.storage.sql.exec<{ userId: string; lastSeen: number }>(
       "SELECT user_id AS userId, last_seen AS lastSeen FROM participants WHERE last_seen < ?",
@@ -212,6 +220,7 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
     }
 
     this.ctx.storage.sql.exec("UPDATE room SET status = 'closed'");
+    await this.ctx.storage.setAlarm(now + 24 * 60 * 60 * 1000);
     if (room?.telegramMessageId) {
       await fetch("https://api.telegram.org/bot" + this.roomEnv.BOT_TOKEN + "/editMessageText", {
         method: "POST",
