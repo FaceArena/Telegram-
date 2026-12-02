@@ -1440,6 +1440,10 @@
           !isMuted,
           !isMuted && selectedMicDeviceId ? { deviceId: selectedMicDeviceId } : undefined
         );
+        // On some mobile WebViews, adding the local microphone track can interrupt
+        // rendering of an already subscribed remote screen-share video element.
+        // Reattach the existing remote track without stopping or republishing it.
+        if (!isMuted) recoverScreenSharePlayback();
         updateMicUI();
         sendRoomHeartbeat?.();
         showToast(isMuted ? 'Микрофон выключен' : 'Микрофон включён');
@@ -1699,6 +1703,28 @@
     let isScreenSharing = false;
     const canShareScreen = Boolean(navigator.mediaDevices?.getDisplayMedia)
       || Boolean(window.isSecureContext && navigator.mediaDevices?.getDisplayMedia);
+
+    function recoverScreenSharePlayback() {
+      const track = activeScreenShareTrack;
+      if (!track || !screenShareViewer.classList.contains('show')) return;
+      try {
+        track.detach(screenShareVideo);
+        screenShareVideo.pause();
+        screenShareVideo.srcObject = null;
+        requestAnimationFrame(() => {
+          if (activeScreenShareTrack !== track || !screenShareViewer.classList.contains('show')) return;
+          track.attach(screenShareVideo);
+          screenShareVideo.autoplay = true;
+          screenShareVideo.playsInline = true;
+          screenShareVideo.muted = true;
+          screenShareVideo.play?.().catch(() => {
+            showToast('Нажмите на трансляцию, чтобы продолжить просмотр');
+          });
+        });
+      } catch (error) {
+        // Keep the room connected; a later track event can attach the video again.
+      }
+    }
 
     function setScreenShareMenuState(active) {
       isScreenSharing = Boolean(active);
