@@ -776,13 +776,14 @@
               method: 'POST',
               headers: { 'X-Room-Session': roomSessionToken }
             });
-            if (beat.status === 409 || beat.status === 410) {
+            if (!beat.ok) {
               showToast('Комната завершена');
               await leaveRoom(false);
             }
           } catch (error) {}
         }, 30000);
       } catch (error) {
+        if (liveRoom) { try { await liveRoom.disconnect(); } catch (disconnectError) {} liveRoom = null; }
         if (roomSessionToken && match) {
           fetch(apiBase + '/api/rooms/' + match[1] + '/leave', { method: 'POST', headers: { 'X-Room-Session': roomSessionToken }, keepalive: true }).catch(() => {});
           roomSessionToken = null;
