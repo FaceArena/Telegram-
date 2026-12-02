@@ -1,0 +1,139 @@
+import { DurableObject } from "cloudflare:workers";
+
+export interface RoomParticipant {
+  userId: string;
+  displayName: string;
+  username?: string;
+  joinedAt: number;
+  lastSeen: number;
+}
+
+export interface RoomRecord {
+  roomId: string;
+  groupId: string;
+  creatorId: string;
+  creatorName: string;
+  createdAt: number;
+  status: "active" | "closed";
+  livekitRoomName: string;
+  telegramMessageId?: number;
+}
+
+export interface RoomSnapshot {
+  room: RoomRecord;
+  participants: RoomParticipant[];
+  capacity: number;
+}
+
+export interface RoomEnv {}
+
+export class RoomCoordinator extends DurableObject<RoomEnv> {
+  constructor(ctx: DurableObjectState, env: RoomEnv) {
+    super(ctx, env);
+    this.ctx.storage.sql.exec(
+      "CREATE TABLE IF NOT EXISTS room (room_id TEXT PRIMARY KEY, group_id TEXT NOT NULL, creator_id TEXT NOT NULL, creator_name TEXT NOT NULL, created_at INTEGER NOT NULL, status TEXT NOT NULL, livekit_room_name TEXT NOT NULL, telegram_message_id INTEGER)",
+    );
+    this.ctx.storage.sql.exec(
+      "CREATE TABLE IF NOT EXISTS participants (user_id TEXT PRIMARY KEY, display_name TEXT NOT NULL, username TEXT, joined_at INTEGER NOT NULL, last_seen INTEGER NOT NULL)",
+    );
+  }
+
+  async createRoom(input: {
+    roomId: string;
+    groupId: string;
+    creatorId: string;
+    creatorName: string;
+    livekitRoomName: string;
+  }): Promise<RoomRecord> {
+    const existing = this.ctx.storage.sql.exec<RoomRecord>(
+      "SELECT room_id AS roomId FROM room LIMIT 1",
+    ).toArray();
+    if (existing.length) throw new Error("Room already initialized");
+
+    const now = Date.now();
+    this.ctx.storage.sql.exec(
+      "INSERT INTO room (room_id, group_id, creator_id, creator_name, created_at, status, livekit_room_name) VALUES (?, ?, ?, ?, ?, 'active', ?)",
+      input.roomId,
+      input.groupId,
+      input.creatorId,
+      input.creatorName,
+      now,
+      input.livekitRoomName,
+    );
+    await this.ctx.storage.setAlarm(now + 12 * 60 * 60 * 1000);
+    return (await this.getSnapshot()).room;
+  }
+
+  async setTelegramMessageId(messageId: number): Promise<void> {
+    this.ctx.storage.sql.exec("UPDATE room SET telegram_message_id = ? WHERE room_id IS NOT NULL", messageId);
+  }
+
+  async getSnapshot(): Promise<RoomSnapshot> {
+    const rows = this.ctx.storage.sql.exec<RoomRecord>(
+      "SELECT room_id AS roomId, group_id AS groupId, creator_id AS creatorId, creator_name AS creatorName, created_at AS createdAt, status, livekit_room_name AS livekitRoomName, telegram_message_id AS telegramMessageId FROM room LIMIT 1",
+    ).toArray();
+    if (!rows.length) throw new Error("Room not found");
+    const participants = this.ctx.storage.sql.exec<RoomParticipant>(
+      "SELECT user_id AS userId, display_name AS displayName, username, joined_at AS joinedAt, last_seen AS lastSeen FROM participants ORDER BY joined_at ASC",
+    ).toArray();
+    return { room: rows[0], participants, capacity: 4 };
+  }
+
+  async join(input: { userId: string; displayName: string; username?: string }): Promise<RoomSnapshot> {
+    const snapshot = await this.getSnapshot();
+    if (snapshot.room.status !== "active") throw new Error("ROOM_CLOSED");
+
+    const now = Date.now();
+    this.ctx.storage.sql.exec("DELETE FROM participants WHERE last_seen < ?", now - 120_000);
+
+    const existing = this.ctx.storage.sql.exec<{ userId: string }>(
+      "SELECT user_id AS userId FROM participants WHERE user_id = ?",
+      input.userId,
+    ).toArray();
+
+    const count = this.ctx.storage.sql.exec<{ count: number }>(
+      "SELECT COUNT(*) AS count FROM participants",
+    ).one().count;
+
+    if (!existing.length && count >= 4) throw new Error("ROOM_FULL");
+
+    this.ctx.storage.sql.exec(
+      "INSERT INTO participants (user_id, display_name, username, joined_at, last_seen) VALUES (?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET display_name = excluded.display_name, username = excluded.username, last_seen = excluded.last_seen",
+      input.userId,
+      input.displayName,
+      input.username ?? null,
+      now,
+      now,
+    );
+    return this.getSnapshot();
+  }
+
+  async heartbeat(userId: string): Promise<RoomSnapshot> {
+    const result = this.ctx.storage.sql.exec(
+      "UPDATE participants SET last_seen = ? WHERE user_id = ?",
+      Date.now(),
+      userId,
+    );
+    if (result.rowsWritten === 0) throw new Error("NOT_IN_ROOM");
+    return this.getSnapshot();
+  }
+
+  async leave(userId: string): Promise<{ closed: boolean; snapshot: RoomSnapshot }> {
+    this.ctx.storage.sql.exec("DELETE FROM participants WHERE user_id = ?", userId);
+    const count = this.ctx.storage.sql.exec<{ count: number }>(
+      "SELECT COUNT(*) AS count FROM participants",
+    ).one().count;
+    let closed = false;
+    if (count === 0) {
+      this.ctx.storage.sql.exec("UPDATE room SET status = 'closed'");
+      await this.ctx.storage.deleteAlarm();
+      closed = true;
+    }
+    return { closed, snapshot: await this.getSnapshot() };
+  }
+
+  async alarm(): Promise<void> {
+    this.ctx.storage.sql.exec("UPDATE room SET status = 'closed'");
+    this.ctx.storage.sql.exec("DELETE FROM participants");
+  }
+}
