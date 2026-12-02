@@ -759,7 +759,7 @@
           throw new Error(payload.message || payload.error || 'Не удалось войти в комнату');
         }
         roomSessionToken = payload.sessionToken;
-        livekitModule = await import('https://cdn.jsdelivr.net/npm/livekit-client/dist/livekit-client.esm.mjs');
+        livekitModule = await import('https://cdn.jsdelivr.net/npm/livekit-client@2.20.1/dist/livekit-client.esm.mjs');
         const { Room, RoomEvent, Track } = livekitModule;
         liveRoom = new Room({ adaptiveStream: true, dynacast: true });
         bindLiveKitEvents(liveRoom, RoomEvent, Track);
