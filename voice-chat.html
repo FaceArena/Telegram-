@@ -394,6 +394,19 @@
     .remote-video-wrap { width: 100%; }
     .remote-video { display: block; width: 100%; max-height: 220px; object-fit: cover; border-radius: 14px; background: #111; margin-top: 8px; }
     .remote-audio { position: fixed; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+    .remote-participant.is-reconnecting { opacity: .72; }
+    .participant-status { color: var(--text-secondary); font-size: 12px; margin-top: 2px; }
+
+    .profile-sheet { position: fixed; inset: 0; z-index: 120; display: flex; align-items: flex-end; justify-content: center; padding: 16px; background: rgba(0,0,0,.58); opacity: 0; pointer-events: none; transition: opacity .2s ease; }
+    .profile-sheet.show { opacity: 1; pointer-events: auto; }
+    .profile-card { width: 100%; max-width: 420px; padding: 24px; border: 1px solid rgba(255,255,255,.12); border-radius: 24px; background: #202023; box-shadow: 0 18px 60px rgba(0,0,0,.5); transform: translateY(18px); transition: transform .2s ease; text-align: center; }
+    .profile-sheet.show .profile-card { transform: translateY(0); }
+    .profile-close { position: absolute; top: 12px; right: 12px; width: 34px; height: 34px; border: 0; border-radius: 50%; background: rgba(255,255,255,.1); color: #fff; font-size: 22px; }
+    .profile-avatar { width: 76px; height: 76px; margin: 0 auto 14px; border-radius: 50%; overflow: hidden; display: flex; align-items: center; justify-content: center; background: var(--purple); color: #fff; font-size: 28px; font-weight: 600; }
+    .profile-avatar img { width: 100%; height: 100%; object-fit: cover; }
+    .profile-name { font-size: 20px; font-weight: 650; overflow-wrap: anywhere; }
+    .profile-username { margin-top: 5px; color: var(--text-secondary); font-size: 14px; }
+    .profile-open { width: 100%; margin-top: 22px; padding: 13px 16px; border: 0; border-radius: 14px; background: var(--accent-blue); color: #fff; font-size: 15px; font-weight: 600; }
 
     /* Toast */
     .toast {
@@ -534,6 +547,15 @@
 
 
   <div class="toast" id="toast"></div>
+  <div class="profile-sheet" id="profileSheet" role="dialog" aria-modal="true" aria-label="Профиль участника">
+    <div class="profile-card">
+      <button class="profile-close" id="profileClose" aria-label="Закрыть">×</button>
+      <div class="profile-avatar" id="profileAvatar"></div>
+      <div class="profile-name" id="profileName"></div>
+      <div class="profile-username" id="profileUsername"></div>
+      <button class="profile-open" id="profileOpenTelegram">Открыть в Telegram</button>
+    </div>
+  </div>
 
   <script>
     // ====================== Telegram WebApp ======================
@@ -572,6 +594,7 @@
     let livekitModule = null;
     let roomSessionToken = null;
     let heartbeatTimer = null;
+    let reconnectTimer = null;
     let isLeaving = false;
     let isConnecting = false;
     const apiBase = (document.querySelector('meta[name="voice-rooms-api"]')?.content || window.VOICE_ROOMS_API || window.location.origin).replace(/\/+$/, '');
@@ -717,6 +740,8 @@
       el.textContent = n + ' ' + word;
     }
 
+    let activeProfile = null;
+
     function openTelegramProfile(profile) {
       if (!profile?.userId) return;
       if (profile.username) {
@@ -728,6 +753,37 @@
       const deepLink = 'tg://user?id=' + encodeURIComponent(profile.userId);
       window.location.href = deepLink;
     }
+
+    function openParticipantProfile(profile) {
+      if (!profile?.userId) return;
+      activeProfile = profile;
+      const avatar = document.getElementById('profileAvatar');
+      avatar.textContent = getInitials(profile.displayName || 'Участник');
+      avatar.replaceChildren(document.createTextNode(getInitials(profile.displayName || 'Участник')));
+      if (profile.photoUrl) {
+        const image = document.createElement('img');
+        image.alt = '';
+        image.referrerPolicy = 'no-referrer';
+        image.onload = () => { if (activeProfile === profile) avatar.replaceChildren(image); };
+        image.src = profile.photoUrl;
+      }
+      document.getElementById('profileName').textContent = profile.displayName || 'Участник';
+      document.getElementById('profileUsername').textContent = profile.username ? '@' + profile.username : 'Пользователь Telegram';
+      document.getElementById('profileSheet').classList.add('show');
+    }
+
+    function closeParticipantProfile() {
+      document.getElementById('profileSheet').classList.remove('show');
+      activeProfile = null;
+    }
+
+    document.getElementById('profileClose').addEventListener('click', closeParticipantProfile);
+    document.getElementById('profileSheet').addEventListener('click', event => {
+      if (event.target.id === 'profileSheet') closeParticipantProfile();
+    });
+    document.getElementById('profileOpenTelegram').addEventListener('click', () => {
+      if (activeProfile) openTelegramProfile(activeProfile);
+    });
 
     function applyParticipantProfile(profile) {
       if (!profile?.userId) return;
@@ -760,7 +816,12 @@
       const activeIds = new Set(profiles.map(profile => String(profile.userId)));
       profiles.forEach(applyParticipantProfile);
       for (const id of participantProfiles.keys()) {
-        if (!activeIds.has(id)) participantProfiles.delete(id);
+        if (!activeIds.has(id)) {
+          participantProfiles.delete(id);
+          const item = remoteNodes.get(id);
+          if (item) item.card.remove();
+          remoteNodes.delete(id);
+        }
       }
       participantCount = profiles.length;
       updateParticipantCount();
@@ -772,6 +833,8 @@
       const displayName = profile?.displayName || participant.name || 'Участник';
       if (remoteNodes.has(id)) {
         const existing = remoteNodes.get(id);
+        existing.card.classList.remove('is-reconnecting');
+        existing.card.querySelector('.participant-status')?.remove();
         const name = existing.card.querySelector('.participant-name');
         if (name && name.textContent !== displayName) name.textContent = displayName;
         if (profile) applyParticipantProfile(profile);
@@ -812,16 +875,20 @@
       if (!target) return;
       const id = String(target.closest('.remote-participant')?.dataset.participantId || target.dataset.userId || '');
       const profile = participantProfiles.get(id);
-      if (profile) openTelegramProfile(profile);
+      if (profile) openParticipantProfile(profile);
     });
 
-    function removeRemoteParticipant(identity) {
-      const item = remoteNodes.get(identity);
-      if (item) item.card.remove();
-      remoteNodes.delete(identity);
-      participantProfiles.delete(String(identity));
-      participantCount = liveRoom ? liveRoom.remoteParticipants.size + 1 : 1;
-      updateParticipantCount();
+    function markRemoteParticipantReconnecting(identity) {
+      const item = remoteNodes.get(String(identity));
+      if (!item) return;
+      item.card.classList.add('is-reconnecting');
+      const info = item.card.querySelector('.participant-info');
+      if (info && !info.querySelector('.participant-status')) {
+        const status = document.createElement('div');
+        status.className = 'participant-status';
+        status.textContent = 'Переподключение…';
+        info.appendChild(status);
+      }
     }
 
     function bindLiveKitEvents(room, RoomEvent, Track) {
@@ -830,7 +897,7 @@
         participantCount = room.remoteParticipants.size + 1;
         updateParticipantCount();
       });
-      room.on(RoomEvent.ParticipantDisconnected, participant => removeRemoteParticipant(participant.identity));
+      room.on(RoomEvent.ParticipantDisconnected, participant => markRemoteParticipantReconnecting(participant.identity));
       room.on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
         const item = renderRemoteParticipant(participant);
         const element = track.attach();
@@ -854,11 +921,24 @@
         const localId = String(tg?.initDataUnsafe?.user?.id || '');
         userAvatar.classList.toggle('speaking', !isMuted && speakers.some(p => p.identity === localId));
       });
+      room.on(RoomEvent.Reconnecting, () => {
+        if (!isLeaving) showToast('Восстанавливаем соединение…', 2500);
+      });
+      room.on(RoomEvent.Reconnected, () => {
+        if (reconnectTimer) window.clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+        showToast('Соединение восстановлено');
+        room.remoteParticipants.forEach(renderRemoteParticipant);
+      });
       room.on(RoomEvent.Disconnected, () => {
-        if (!isLeaving) {
-          showToast('Соединение с комнатой потеряно');
-          leaveRoom(false);
-        }
+        if (isLeaving) return;
+        if (liveRoom === room) liveRoom = null;
+        showToast('Связь прервалась. Переподключаемся…', 3000);
+        if (reconnectTimer) window.clearTimeout(reconnectTimer);
+        reconnectTimer = window.setTimeout(() => {
+          reconnectTimer = null;
+          if (!isLeaving && !liveRoom) connectToRoom();
+        }, 1500);
       });
     }
 
@@ -906,19 +986,24 @@
 
         let heartbeatInFlight = false;
         const sendHeartbeat = async () => {
-          if (!liveRoom || isLeaving || heartbeatInFlight || !roomSessionToken) return;
+          if (isLeaving || heartbeatInFlight || !roomSessionToken) return;
           heartbeatInFlight = true;
           try {
             const beat = await fetch(apiBase + '/api/rooms/' + roomId + '/heartbeat', {
               method: 'POST',
               headers: { 'X-Room-Session': roomSessionToken }
             });
-            if (!beat.ok) {
-              showToast('Сессия комнаты потеряна');
-              await leaveRoom(false);
-            } else {
+            if (beat.ok) {
               const beatPayload = await beat.json();
               syncParticipantProfiles(beatPayload.participants);
+            } else {
+              const beatPayload = await beat.json().catch(() => ({}));
+              const sessionIsInvalid = [401, 403, 404, 410].includes(beat.status) || beatPayload.error === 'NOT_IN_ROOM';
+              if (sessionIsInvalid) {
+                showToast('Сессия комнаты завершена');
+                await leaveRoom(false);
+              }
+              // Transient 5xx/429 responses do not evict a participant.
             }
           } catch (error) {
             // A temporary network failure must not evict an otherwise active participant.
@@ -926,7 +1011,8 @@
             heartbeatInFlight = false;
           }
         };
-        heartbeatTimer = window.setInterval(sendHeartbeat, 30000);
+        if (heartbeatTimer) window.clearInterval(heartbeatTimer);
+        heartbeatTimer = window.setInterval(sendHeartbeat, 5000);
         document.addEventListener('visibilitychange', () => {
           if (document.visibilityState === 'visible') sendHeartbeat();
         });
@@ -1026,6 +1112,8 @@
       if (isLeaving) return;
       isLeaving = true;
       if (heartbeatTimer) window.clearInterval(heartbeatTimer);
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      reconnectTimer = null;
       const roomId = activeRoomId;
       if (liveRoom) {
         try {
