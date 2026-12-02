@@ -444,6 +444,37 @@ async function requireGroupMember(env, groupId, userId) {
     throw new Error("NOT_GROUP_MEMBER");
   }
 }
+async function handleProfilePhoto(request, env) {
+  let auth;
+  try {
+    auth = await authenticate(request, env);
+  } catch {
+    return apiJson(request, env, { error: "Unauthorized" }, 401);
+  }
+  try {
+    const photos = await telegramApi(env, "getUserProfilePhotos", {
+      user_id: auth.user.id,
+      limit: 1
+    });
+    const sizes = photos.photos?.[0];
+    if (!sizes?.length) return apiJson(request, env, { error: "Profile photo not found" }, 404);
+    const photo = sizes.reduce(
+      (largest, current) => (current.file_size ?? 0) > (largest.file_size ?? 0) ? current : largest
+    );
+    const file = await telegramApi(env, "getFile", { file_id: photo.file_id });
+    if (!file.file_path) return apiJson(request, env, { error: "Profile photo unavailable" }, 404);
+    const imageResponse = await fetch(
+      "https://api.telegram.org/file/bot" + env.BOT_TOKEN + "/" + file.file_path
+    );
+    if (!imageResponse.ok) return apiJson(request, env, { error: "Profile photo download failed" }, 502);
+    const headers = corsHeaders(request, env);
+    headers.set("Content-Type", imageResponse.headers.get("Content-Type") ?? "image/jpeg");
+    headers.set("Cache-Control", "private, max-age=300");
+    return new Response(await imageResponse.arrayBuffer(), { status: 200, headers });
+  } catch {
+    return apiJson(request, env, { error: "Could not load Telegram profile photo" }, 502);
+  }
+}
 function displayName(user) {
   const full = [user.first_name, user.last_name].filter(Boolean).join(" ").trim();
   return (full || (user.username ? "@" + user.username : "\u0423\u0447\u0430\u0441\u0442\u043D\u0438\u043A")).slice(0, 80);
@@ -625,6 +656,9 @@ var index_default = {
     }
     if (request.method === "POST" && url.pathname === "/telegram/webhook") {
       return handleTelegramWebhook(request, env);
+    }
+    if (request.method === "POST" && url.pathname === "/api/profile-photo") {
+      return handleProfilePhoto(request, env);
     }
     const match = url.pathname.match(/^\/api\/rooms\/([a-f0-9]{32})\/(join|heartbeat|leave)$/);
     if (match && request.method === "POST") {
