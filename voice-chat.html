@@ -399,7 +399,7 @@
 
     .profile-sheet { position: fixed; inset: 0; z-index: 120; display: flex; align-items: flex-end; justify-content: center; padding: 16px; background: rgba(0,0,0,.58); opacity: 0; pointer-events: none; transition: opacity .2s ease; }
     .profile-sheet.show { opacity: 1; pointer-events: auto; }
-    .profile-card { width: 100%; max-width: 420px; padding: 24px; border: 1px solid rgba(255,255,255,.12); border-radius: 24px; background: #202023; box-shadow: 0 18px 60px rgba(0,0,0,.5); transform: translateY(18px); transition: transform .2s ease; text-align: center; }
+    .profile-card { position: relative; width: 100%; max-width: 420px; padding: 24px; border: 1px solid rgba(255,255,255,.12); border-radius: 24px; background: #202023; box-shadow: 0 18px 60px rgba(0,0,0,.5); transform: translateY(18px); transition: transform .2s ease; text-align: center; }
     .profile-sheet.show .profile-card { transform: translateY(0); }
     .profile-close { position: absolute; top: 12px; right: 12px; width: 34px; height: 34px; border: 0; border-radius: 50%; background: rgba(255,255,255,.1); color: #fff; font-size: 22px; }
     .profile-avatar { width: 76px; height: 76px; margin: 0 auto 14px; border-radius: 50%; overflow: hidden; display: flex; align-items: center; justify-content: center; background: var(--purple); color: #fff; font-size: 28px; font-weight: 600; }
