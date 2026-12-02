@@ -8,6 +8,7 @@ export interface RoomParticipant extends Record<string, string | number | null |
   photoUrl: string | null;
   joinedAt: number;
   lastSeen: number;
+  micEnabled: number;
 }
 
 export interface RoomRecord extends Record<string, string | number | null | ArrayBuffer> {
@@ -46,9 +47,10 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
         "CREATE TABLE IF NOT EXISTS room (room_id TEXT PRIMARY KEY, group_id TEXT NOT NULL, creator_id TEXT NOT NULL, creator_name TEXT NOT NULL, created_at INTEGER NOT NULL, status TEXT NOT NULL, livekit_room_name TEXT NOT NULL, telegram_message_id INTEGER)",
       );
       this.ctx.storage.sql.exec(
-        "CREATE TABLE IF NOT EXISTS participants (user_id TEXT PRIMARY KEY, display_name TEXT NOT NULL, username TEXT, photo_url TEXT, joined_at INTEGER NOT NULL, last_seen INTEGER NOT NULL, revoking INTEGER NOT NULL DEFAULT 0)",
+        "CREATE TABLE IF NOT EXISTS participants (user_id TEXT PRIMARY KEY, display_name TEXT NOT NULL, username TEXT, photo_url TEXT, joined_at INTEGER NOT NULL, last_seen INTEGER NOT NULL, revoking INTEGER NOT NULL DEFAULT 0, mic_enabled INTEGER NOT NULL DEFAULT 0)",
       );
       try { this.ctx.storage.sql.exec("ALTER TABLE participants ADD COLUMN photo_url TEXT"); } catch { /* Column already exists */ }
+      try { this.ctx.storage.sql.exec("ALTER TABLE participants ADD COLUMN mic_enabled INTEGER NOT NULL DEFAULT 0"); } catch { /* Column already exists */ }
     });
   }
 
@@ -92,7 +94,7 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
     ).toArray();
     if (!rows.length) throw new Error("Room not found");
     const participants = this.ctx.storage.sql.exec<RoomParticipant>(
-      "SELECT user_id AS userId, display_name AS displayName, username, photo_url AS photoUrl, joined_at AS joinedAt, last_seen AS lastSeen FROM participants ORDER BY joined_at ASC",
+      "SELECT user_id AS userId, display_name AS displayName, username, photo_url AS photoUrl, joined_at AS joinedAt, last_seen AS lastSeen, mic_enabled AS micEnabled FROM participants ORDER BY joined_at ASC",
     ).toArray();
     return { room: rows[0], participants, capacity: 4 };
   }
@@ -116,7 +118,7 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
     if (!existing.length && count >= 4) throw new Error("ROOM_FULL");
 
     this.ctx.storage.sql.exec(
-      "INSERT INTO participants (user_id, display_name, username, photo_url, joined_at, last_seen, revoking) VALUES (?, ?, ?, ?, ?, ?, 0) ON CONFLICT(user_id) DO UPDATE SET display_name = excluded.display_name, username = excluded.username, photo_url = excluded.photo_url, last_seen = excluded.last_seen",
+      "INSERT INTO participants (user_id, display_name, username, photo_url, joined_at, last_seen, revoking, mic_enabled) VALUES (?, ?, ?, ?, ?, ?, 0, 0) ON CONFLICT(user_id) DO UPDATE SET display_name = excluded.display_name, username = excluded.username, photo_url = excluded.photo_url, last_seen = excluded.last_seen, mic_enabled = 0",
       input.userId,
       input.displayName,
       input.username ?? null,
@@ -131,11 +133,12 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
     return this.getSnapshot();
   }
 
-  async heartbeat(userId: string): Promise<RoomSnapshot> {
+  async heartbeat(userId: string, micEnabled: boolean): Promise<RoomSnapshot> {
     const now = Date.now();
     const result = this.ctx.storage.sql.exec(
-      "UPDATE participants SET last_seen = ? WHERE user_id = ? AND revoking = 0",
+      "UPDATE participants SET last_seen = ?, mic_enabled = ? WHERE user_id = ? AND revoking = 0",
       now,
+      micEnabled ? 1 : 0,
       userId,
     );
     if (result.rowsWritten === 0) throw new Error("NOT_IN_ROOM");

@@ -298,7 +298,8 @@ async function handleRoomRequest(request: Request, env: Env, roomId: string, act
     }
 
     if (action === "heartbeat") {
-      snapshot = await stub.heartbeat(userId);
+      const body = await request.json().catch(() => ({})) as { micEnabled?: unknown };
+      snapshot = await stub.heartbeat(userId, body.micEnabled === true);
       return apiJson(request, env, { ok: true, participants: snapshot.participants });
     }
 

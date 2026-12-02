@@ -598,6 +598,7 @@
     let reconnectAttempts = 0;
     let isLeaving = false;
     let isConnecting = false;
+    let sendRoomHeartbeat = null;
     const apiBase = (document.querySelector('meta[name="voice-rooms-api"]')?.content || window.VOICE_ROOMS_API || window.location.origin).replace(/\/+$/, '');
     const remoteNodes = new Map();
     const participantProfiles = new Map();
@@ -718,11 +719,18 @@
     const MIC_PATHS = '<path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z"/>' +
       '<path d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/>';
 
+    function setMicIcon(element, enabled) {
+      if (!element) return;
+      element.innerHTML = enabled
+        ? '<svg viewBox="0 0 24 24" fill="#8e8e93">' + MIC_PATHS + '</svg>'
+        : '<svg viewBox="0 0 24 24" fill="#fff">' + MIC_PATHS + '<line x1="3" y1="3" x2="21" y2="21" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg>';
+      element.setAttribute('aria-label', enabled ? 'Микрофон включён' : 'Микрофон выключен');
+      element.title = enabled ? 'Микрофон включён' : 'Микрофон выключен';
+    }
+
     function updateMicUI() {
       bar.classList.toggle('mic-on', !isMuted);
-      userMuteIcon.innerHTML = isMuted
-        ? '<svg viewBox="0 0 24 24" fill="#fff">' + MIC_PATHS + '<line x1="3" y1="3" x2="21" y2="21" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg>'
-        : '<svg viewBox="0 0 24 24" fill="#8e8e93">' + MIC_PATHS + '</svg>';
+      setMicIcon(userMuteIcon, !isMuted);
       if (isMuted) userAvatar.classList.remove('speaking');
     }
 
@@ -795,6 +803,7 @@
       const name = item.card.querySelector('.participant-name');
       if (name && profile.displayName) name.textContent = profile.displayName;
       const avatar = item.card.querySelector('.avatar');
+      setMicIcon(item.card.querySelector('.participant-mic-icon'), profile.micEnabled === 1 || profile.micEnabled === true);
       if (avatar) {
         avatar.dataset.userId = id;
         avatar.textContent = getInitials(profile.displayName || 'Участник');
@@ -841,6 +850,7 @@
         existing.card.querySelector('.participant-status')?.remove();
         const name = existing.card.querySelector('.participant-name');
         if (name && name.textContent !== displayName) name.textContent = displayName;
+        setMicIcon(existing.card.querySelector('.participant-mic-icon'), profile?.micEnabled === 1 || profile?.micEnabled === true);
         if (profile) applyParticipantProfile(profile);
         return existing;
       }
@@ -860,6 +870,9 @@
       name.className = 'participant-name';
       name.textContent = displayName;
       info.appendChild(name);
+      const micIcon = document.createElement('div');
+      micIcon.className = 'mute-icon participant-mic-icon';
+      setMicIcon(micIcon, profile?.micEnabled === 1 || profile?.micEnabled === true);
 
       const videoWrap = document.createElement('div');
       videoWrap.className = 'remote-video-wrap';
@@ -868,6 +881,7 @@
       card.appendChild(videoWrap);
       row.appendChild(avatar);
       row.appendChild(info);
+      row.appendChild(micIcon);
       remoteParticipantsEl.appendChild(card);
       remoteNodes.set(id, { card, videoWrap });
       if (profile) applyParticipantProfile(profile);
@@ -1010,7 +1024,8 @@
           try {
             const beat = await fetch(apiBase + '/api/rooms/' + roomId + '/heartbeat', {
               method: 'POST',
-              headers: { 'X-Room-Session': roomSessionToken }
+              headers: { 'Content-Type': 'application/json', 'X-Room-Session': roomSessionToken },
+              body: JSON.stringify({ micEnabled: !isMuted })
             });
             if (beat.ok) {
               const beatPayload = await beat.json();
@@ -1030,8 +1045,10 @@
             heartbeatInFlight = false;
           }
         };
+        sendRoomHeartbeat = sendHeartbeat;
         if (heartbeatTimer) window.clearInterval(heartbeatTimer);
         heartbeatTimer = window.setInterval(sendHeartbeat, 5000);
+        sendHeartbeat();
         document.addEventListener('visibilitychange', () => {
           if (document.visibilityState === 'visible') sendHeartbeat();
         });
@@ -1057,6 +1074,7 @@
         isMuted = !isMuted;
         await liveRoom.localParticipant.setMicrophoneEnabled(!isMuted);
         updateMicUI();
+        sendRoomHeartbeat?.();
         showToast(isMuted ? 'Микрофон выключен' : 'Микрофон включён');
       } catch (error) {
         isMuted = !isMuted;
@@ -1132,6 +1150,7 @@
       if (isLeaving) return;
       isLeaving = true;
       if (heartbeatTimer) window.clearInterval(heartbeatTimer);
+      sendRoomHeartbeat = null;
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
       reconnectTimer = null;
       const roomId = activeRoomId;
