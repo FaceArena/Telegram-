@@ -181,11 +181,17 @@ async function updateGroupCard(env: Env, snapshot: Awaited<ReturnType<RoomCoordi
   const closed = snapshot.room.status === "closed";
   const text = closed
     ? "Голосовая комната завершена"
-    : "Голосовая комната\nСоздатель: " + snapshot.room.creatorName + "\nУчастников: " + snapshot.participants.length + "/4";
+    : "Голосовая комната активна — можно присоединиться\nСоздатель: " + snapshot.room.creatorName + "\nУчастников: " + snapshot.participants.length + "/4";
+  const replyMarkup = closed ? { inline_keyboard: [] } : (() => {
+    const launchUrl = new URL(env.MINI_APP_URL);
+    launchUrl.searchParams.set("startapp", "vr_" + snapshot.room.roomId);
+    return { inline_keyboard: [[{ text: "Перейти в комнату", url: launchUrl.toString() }]] };
+  })();
   await telegramApi(env, "editMessageText", {
     chat_id: snapshot.room.groupId,
     message_id: snapshot.room.telegramMessageId,
     text,
+    reply_markup: replyMarkup,
   }).catch(() => undefined);
 }
 
