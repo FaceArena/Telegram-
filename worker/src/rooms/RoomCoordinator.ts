@@ -63,7 +63,7 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
       if (existing[0].groupId !== input.groupId || existing[0].creatorId !== input.creatorId) {
         throw new Error("Room identity conflict");
       }
-      return (await this.getSnapshot()).room;
+      return this.getSnapshot().room;
     }
 
     const now = Date.now();
@@ -84,7 +84,7 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
     this.ctx.storage.sql.exec("UPDATE room SET telegram_message_id = ? WHERE room_id IS NOT NULL", messageId);
   }
 
-  async getSnapshot(): Promise<RoomSnapshot> {
+  getSnapshot(): RoomSnapshot {
     const rows = this.ctx.storage.sql.exec<RoomRecord>(
       "SELECT room_id AS roomId, group_id AS groupId, creator_id AS creatorId, creator_name AS creatorName, created_at AS createdAt, status, livekit_room_name AS livekitRoomName, telegram_message_id AS telegramMessageId FROM room LIMIT 1",
     ).toArray();
@@ -96,7 +96,7 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
   }
 
   async join(input: { userId: string; displayName: string; username?: string }): Promise<RoomSnapshot> {
-    const snapshot = await this.getSnapshot();
+    const snapshot = this.getSnapshot();
     if (snapshot.room.status !== "active") throw new Error("ROOM_CLOSED");
 
     const now = Date.now();
@@ -159,7 +159,7 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
       ).one().count;
       await this.ctx.storage.setAlarm(Date.now() + (pendingRevocations > 0 ? 30_000 : 120_000));
     }
-    return { closed, snapshot: await this.getSnapshot() };
+    return { closed, snapshot: this.getSnapshot() };
   }
 
   async alarm(): Promise<void> {
