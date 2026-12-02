@@ -37,4 +37,21 @@ for (const marker of requiredBehavior) {
 if (inlineScripts.at(-1).includes('let isSoundOn = true')) {
   throw new Error("Legacy sound mute toggle must be replaced by audio device selection");
 }
-process.stdout.write("voice-chat.html syntax and audio device UI: OK\\n");
+
+const screenShareMenuIndex = html.indexOf('id="screenShareMenuItem"');
+const manageMenuIndex = html.indexOf('id="manageParticipantsMenuItem"');
+if (screenShareMenuIndex < 0 || manageMenuIndex < 0 || screenShareMenuIndex > manageMenuIndex) {
+  throw new Error("Screen sharing must be the first room menu action");
+}
+for (const marker of [
+  'id="screenShareViewer"',
+  'id="screenShareVideo"',
+  "Track.Source.ScreenShare",
+  "setScreenShareEnabled(nextState",
+  "room-menu-card::before",
+  "cubic-bezier(.16,1,.3,1)",
+]) {
+  if (!html.includes(marker)) throw new Error(`Missing screen-share / liquid-glass behavior: ${marker}`);
+}
+
+process.stdout.write("voice-chat.html syntax, audio devices, screen sharing and liquid-glass menu: OK\\n");
