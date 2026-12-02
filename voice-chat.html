@@ -29,7 +29,10 @@
     }
 
     html, body {
+      width: 100%;
       height: 100%;
+      min-height: 100vh;
+      min-height: 100dvh;
       background: var(--bg);
       color: var(--text-primary);
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
@@ -39,7 +42,10 @@
     .app {
       display: flex;
       flex-direction: column;
+      width: 100%;
       height: 100%;
+      min-height: 100vh;
+      min-height: 100dvh;
       padding-top: var(--safe-top);
       padding-bottom: var(--safe-bottom);
     }
@@ -627,12 +633,11 @@
       }
     });
     if (tg) {
-      tg.ready();
-      tg.expand();
-      tg.setHeaderColor('#000000');
-      tg.setBackgroundColor('#000000');
-      // Optional: disable vertical swipes if needed
-      // tg.disableVerticalSwipes();
+      // Never let an unsupported Telegram bridge method abort the entire page.
+      try { tg.ready(); } catch (error) { console.warn('Telegram ready failed', error); }
+      try { tg.expand(); } catch (error) { console.warn('Telegram expand failed', error); }
+      try { tg.setHeaderColor('#000000'); } catch (error) {}
+      try { tg.setBackgroundColor('#000000'); } catch (error) {}
     }
 
     // ====================== State ======================
@@ -1303,9 +1308,11 @@
 
     // Optional: listen for theme changes
     if (tg) {
-      tg.onEvent('themeChanged', () => {
-        // You can adapt colors if needed
-      });
+      try {
+        tg.onEvent('themeChanged', () => {
+          // Theme changes must not interrupt room initialization.
+        });
+      } catch (error) {}
     }
   </script>
 </body>
