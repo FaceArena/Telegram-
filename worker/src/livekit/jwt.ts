@@ -44,7 +44,7 @@ export async function createParticipantToken(
     sub: identity,
     name: displayName.slice(0, 80),
     nbf: now - 5,
-    exp: now + 15 * 60,
+    exp: now + 12 * 60 * 60,
     video: {
       roomJoin: true,
       room: roomName,
