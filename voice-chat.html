@@ -439,7 +439,23 @@
     }
 
     .remote-participants { display: grid; gap: 10px; margin-top: 12px; }
-    .remote-participant { display: flex; align-items: center; gap: 12px; min-height: 48px; }
+    .remote-participant-card { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+    .remote-participant-card.is-screen-sharing { order: -1; }
+    .remote-participant { display: flex; align-items: center; gap: 12px; min-height: 48px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+    .remote-participant-card.is-screen-sharing .remote-participant { border-radius: 13px; padding: 4px 6px; margin: -4px -6px 0; }
+    .remote-participant-card.is-screen-sharing .remote-participant:active { background: rgba(255,255,255,.07); }
+    .screen-share-viewer {
+      display: none; position: relative; width: 100%; overflow: hidden;
+      border: 1px solid rgba(255,255,255,.13); border-radius: 15px;
+      background: #050608; box-shadow: 0 8px 24px rgba(0,0,0,.24);
+      transition: height .28s ease, border-radius .28s ease;
+    }
+    .screen-share-viewer.show { display: block; animation: shareViewerIn .34s cubic-bezier(.16,1,.3,1) both; }
+    .screen-share-viewer video { display: block; width: 100%; height: 190px; object-fit: contain; background: #050608; }
+    .remote-participant-card.screen-share-focus .screen-share-viewer video { height: min(48vh, 430px); }
+    .screen-share-caption { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 11px; color:rgba(255,255,255,.9); font-size:12px; background:rgba(28,29,32,.92); }
+    .screen-share-close { border:0; padding:4px 8px; border-radius:8px; color:#fff; background:rgba(255,255,255,.12); font:inherit; }
+    @keyframes shareViewerIn { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
     .kick-participant {
       display: none;
       align-items: center;
@@ -679,7 +695,6 @@
         <video class="video-preview" id="selfVideo" autoplay muted playsinline></video>
 
         <div class="divider"></div>
-        <div class="screen-share-viewer" id="screenShareViewer" aria-label="Демонстрация экрана"><video id="screenShareVideo" autoplay playsinline muted></video><div class="screen-share-caption"><span id="screenShareCaptionText">Демонстрация экрана</span><button class="screen-share-close" id="screenShareExpand" type="button">Развернуть</button></div></div>
         <div class="remote-participants" id="remoteParticipants"></div>
 
         <div class="invite-row" id="inviteBtn">
@@ -1145,6 +1160,8 @@
       const videoWrap = document.createElement('div');
       videoWrap.className = 'remote-video-wrap';
       const card = document.createElement('div');
+      card.className = 'remote-participant-card';
+      card.dataset.participantId = id;
       card.appendChild(row);
       card.appendChild(videoWrap);
       row.appendChild(avatar);
@@ -1167,9 +1184,17 @@
     }
 
     remoteParticipantsEl.addEventListener('click', event => {
+      const row = event.target.closest('.remote-participant');
+      if (!row) return;
+      const card = row.closest('.remote-participant-card');
+      const id = String(row.dataset.participantId || '');
+      if (card?.classList.contains('is-screen-sharing')) {
+        card.classList.toggle('screen-share-focus');
+        haptic();
+        return;
+      }
       const target = event.target.closest('.avatar, .participant-name');
       if (!target) return;
-      const id = String(target.closest('.remote-participant')?.dataset.participantId || target.dataset.userId || '');
       const profile = participantProfiles.get(id);
       if (profile) openParticipantProfile(profile);
     });
@@ -1218,20 +1243,20 @@
           document.body.appendChild(element);
           element.play?.().catch(() => showToast('Нажмите на экран, чтобы включить звук'));
         } else if (track.kind === Track.Kind.Video) {
-          element.autoplay = true;
-          element.playsInline = true;
-          element.muted = true;
           if (publication.source === Track.Source.ScreenShare) {
-            attachScreenShareViewer(element, participant);
+            attachScreenShareViewer(track, participant, item);
           } else {
             element.className = 'remote-video';
+            element.autoplay = true;
+            element.playsInline = true;
+            element.muted = true;
             item.videoWrap.appendChild(element);
+            element.play?.().catch(() => {});
           }
-          element.play?.().catch(() => {});
         }
       });
       room.on(RoomEvent.TrackUnsubscribed, (track, publication, participant) => {
-        if (publication?.source === Track.Source.ScreenShare) clearScreenShareViewer();
+        if (publication?.source === Track.Source.ScreenShare) clearScreenShareViewer(track, participant);
         track.detach().forEach(element => element.remove());
       });
       room.on(RoomEvent.LocalTrackUnpublished, (publication) => {
@@ -1622,10 +1647,16 @@
     const manageParticipantsMenuItem = document.getElementById('manageParticipantsMenuItem');
     const screenShareMenuItem = document.getElementById('screenShareMenuItem');
     const screenShareMenuLabel = document.getElementById('screenShareMenuLabel');
-    const screenShareViewer = document.getElementById('screenShareViewer');
-    const screenShareVideo = document.getElementById('screenShareVideo');
-    const screenShareCaptionText = document.getElementById('screenShareCaptionText');
-    const screenShareExpand = document.getElementById('screenShareExpand');
+    const screenShareViewer = document.createElement('div');
+    screenShareViewer.className = 'screen-share-viewer';
+    screenShareViewer.id = 'screenShareViewer';
+    screenShareViewer.setAttribute('aria-label', 'Демонстрация экрана');
+    screenShareViewer.innerHTML = '<video id="screenShareVideo" autoplay playsinline muted></video><div class="screen-share-caption"><span id="screenShareCaptionText">Демонстрация экрана</span><button class="screen-share-close" id="screenShareExpand" type="button">Увеличить</button></div>';
+    const screenShareVideo = screenShareViewer.querySelector('#screenShareVideo');
+    const screenShareCaptionText = screenShareViewer.querySelector('#screenShareCaptionText');
+    const screenShareExpand = screenShareViewer.querySelector('#screenShareExpand');
+    let activeScreenShareTrack = null;
+    let activeScreenShareParticipantId = null;
     let isScreenSharing = false;
     const canShareScreen = Boolean(navigator.mediaDevices?.getDisplayMedia)
       || Boolean(window.isSecureContext && navigator.mediaDevices?.getDisplayMedia);
@@ -1635,22 +1666,39 @@
       screenShareMenuLabel.textContent = isScreenSharing ? 'Остановить демонстрацию' : 'Демонстрация экрана';
       screenShareMenuItem.classList.toggle('is-active', isScreenSharing);
     }
-    function attachScreenShareViewer(element, participant) {
-      screenShareVideo.srcObject = element.srcObject || null;
-      if (!screenShareVideo.srcObject) {
-        const stream = new MediaStream();
-        element.srcObject?.getTracks?.().forEach(track => stream.addTrack(track));
-        if (stream.getTracks().length) screenShareVideo.srcObject = stream;
+    function attachScreenShareViewer(track, participant, item) {
+      if (activeScreenShareTrack && activeScreenShareTrack !== track) {
+        activeScreenShareTrack.detach(screenShareVideo);
       }
+      activeScreenShareTrack = track;
+      activeScreenShareParticipantId = String(participant.identity);
+      item.card.classList.add('is-screen-sharing');
+      item.card.classList.remove('screen-share-focus');
+      item.card.insertBefore(screenShareViewer, item.videoWrap);
+      screenShareVideo.srcObject = null;
+      track.attach(screenShareVideo);
+      screenShareVideo.autoplay = true;
+      screenShareVideo.playsInline = true;
+      screenShareVideo.muted = true;
+      screenShareVideo.play?.().catch(() => showToast('Нажмите на трансляцию, чтобы начать просмотр'));
       screenShareCaptionText.textContent = (participant.name || 'Участник') + ' демонстрирует экран';
       screenShareViewer.classList.add('show');
-      screenShareExpand.textContent = 'Развернуть';
+      screenShareExpand.textContent = 'Увеличить';
+      if (item.card.parentElement === remoteParticipantsEl) remoteParticipantsEl.prepend(item.card);
     }
-    function clearScreenShareViewer() {
+    function clearScreenShareViewer(track, participant) {
+      if (track && activeScreenShareTrack && track !== activeScreenShareTrack) return;
+      if (activeScreenShareTrack) activeScreenShareTrack.detach(screenShareVideo);
+      activeScreenShareTrack = null;
+      const card = activeScreenShareParticipantId
+        ? remoteParticipantsEl.querySelector('[data-participant-id="' + CSS.escape(activeScreenShareParticipantId) + '"]')
+        : null;
+      card?.classList.remove('is-screen-sharing', 'screen-share-focus');
       screenShareVideo.pause();
       screenShareVideo.srcObject = null;
-      screenShareViewer.classList.remove('show', 'expanded');
-      screenShareExpand.textContent = 'Развернуть';
+      screenShareViewer.classList.remove('show');
+      screenShareExpand.textContent = 'Увеличить';
+      activeScreenShareParticipantId = null;
     }
     function closeRoomMenu() {
       roomMenuSheet.classList.remove('show');
@@ -1691,7 +1739,7 @@
       try {
         const nextState = !isScreenSharing;
         await liveRoom.localParticipant.setScreenShareEnabled(nextState, {
-          audio: false, contentHint: 'detail', video: { frameRate: 15 }
+          audio: false, contentHint: 'detail'
         });
         setScreenShareMenuState(nextState);
         closeRoomMenu();
@@ -1703,12 +1751,14 @@
       }
     });
     screenShareExpand.addEventListener('click', () => {
-      const expanded = screenShareViewer.classList.toggle('expanded');
-      screenShareExpand.textContent = expanded ? 'Свернуть' : 'Развернуть';
+      const card = screenShareViewer.closest('.remote-participant-card');
+      const focused = card?.classList.toggle('screen-share-focus') || false;
+      screenShareExpand.textContent = focused ? 'Уменьшить' : 'Увеличить';
     });
     screenShareVideo.addEventListener('click', () => {
-      const expanded = screenShareViewer.classList.toggle('expanded');
-      screenShareExpand.textContent = expanded ? 'Свернуть' : 'Развернуть';
+      const card = screenShareViewer.closest('.remote-participant-card');
+      const focused = card?.classList.toggle('screen-share-focus') || false;
+      screenShareExpand.textContent = focused ? 'Уменьшить' : 'Увеличить';
     });
     document.getElementById('leaveMenuItem').addEventListener('click', () => {
       closeRoomMenu();
