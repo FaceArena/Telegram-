@@ -30,8 +30,11 @@ export interface RoomEnv {
 }
 
 export class RoomCoordinator extends DurableObject<RoomEnv> {
+  private readonly roomEnv: RoomEnv;
+
   constructor(ctx: DurableObjectState, env: RoomEnv) {
     super(ctx, env);
+    this.roomEnv = env;
     this.ctx.storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS room (room_id TEXT PRIMARY KEY, group_id TEXT NOT NULL, creator_id TEXT NOT NULL, creator_name TEXT NOT NULL, created_at INTEGER NOT NULL, status TEXT NOT NULL, livekit_room_name TEXT NOT NULL, telegram_message_id INTEGER)",
     );
@@ -164,7 +167,7 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
     if (count > 0) {
       await this.ctx.storage.setAlarm(now + 120_000);
       if (room?.telegramMessageId) {
-        await fetch("https://api.telegram.org/bot" + this.env.BOT_TOKEN + "/editMessageText", {
+        await fetch("https://api.telegram.org/bot" + this.roomEnv.BOT_TOKEN + "/editMessageText", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
