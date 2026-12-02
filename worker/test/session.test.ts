@@ -26,7 +26,8 @@ describe("room session tokens", () => {
 
   it("rejects modified tokens", async () => {
     const token = await createRoomSessionToken(secret, roomId, "123456", 1_800_000_000);
-    const changed = token.slice(0, -1) + (token.endsWith("a") ? "b" : "a");
+    const [payload, signature] = token.split(".");
+    const changed = payload + "." + (signature[0] === "a" ? "b" : "a") + signature.slice(1);
     await expect(verifyRoomSessionToken(changed, secret, roomId, 1_800_000_001))
       .rejects.toThrow("signature");
   });
