@@ -1259,7 +1259,6 @@
     // ====================== Menu / Kick participants ======================
     async function kickParticipant(targetUserId, displayName) {
       if (!canManageRoom || !roomSessionToken || !activeRoomId) return;
-      if (!window.confirm('Выгнать ' + displayName + ' из этой комнаты? Он больше не сможет в неё войти.')) return;
       try {
         const response = await fetch(apiBase + '/api/rooms/' + activeRoomId + '/kick', {
           method: 'POST',
