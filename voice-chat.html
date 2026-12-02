@@ -595,6 +595,7 @@
     let roomSessionToken = null;
     let heartbeatTimer = null;
     let reconnectTimer = null;
+    let reconnectAttempts = 0;
     let isLeaving = false;
     let isConnecting = false;
     const apiBase = (document.querySelector('meta[name="voice-rooms-api"]')?.content || window.VOICE_ROOMS_API || window.location.origin).replace(/\/+$/, '');
@@ -815,13 +816,16 @@
       if (!Array.isArray(profiles)) return;
       const activeIds = new Set(profiles.map(profile => String(profile.userId)));
       profiles.forEach(applyParticipantProfile);
-      for (const id of participantProfiles.keys()) {
+      for (const id of remoteNodes.keys()) {
         if (!activeIds.has(id)) {
           participantProfiles.delete(id);
           const item = remoteNodes.get(id);
           if (item) item.card.remove();
           remoteNodes.delete(id);
         }
+      }
+      for (const id of participantProfiles.keys()) {
+        if (!activeIds.has(id)) participantProfiles.delete(id);
       }
       participantCount = profiles.length;
       updateParticipantCount();
@@ -833,7 +837,7 @@
       const displayName = profile?.displayName || participant.name || 'Участник';
       if (remoteNodes.has(id)) {
         const existing = remoteNodes.get(id);
-        existing.card.classList.remove('is-reconnecting');
+        existing.card.querySelector('.remote-participant')?.classList.remove('is-reconnecting');
         existing.card.querySelector('.participant-status')?.remove();
         const name = existing.card.querySelector('.participant-name');
         if (name && name.textContent !== displayName) name.textContent = displayName;
@@ -881,7 +885,7 @@
     function markRemoteParticipantReconnecting(identity) {
       const item = remoteNodes.get(String(identity));
       if (!item) return;
-      item.card.classList.add('is-reconnecting');
+      item.card.querySelector('.remote-participant')?.classList.add('is-reconnecting');
       const info = item.card.querySelector('.participant-info');
       if (info && !info.querySelector('.participant-status')) {
         const status = document.createElement('div');
@@ -889,6 +893,20 @@
         status.textContent = 'Переподключение…';
         info.appendChild(status);
       }
+    }
+
+    function scheduleRoomReconnect() {
+      if (isLeaving || reconnectTimer) return;
+      if (reconnectAttempts >= 8) {
+        showToast('Не удалось восстановить соединение. Нажмите «Выйти» и подключитесь снова.', 4500);
+        return;
+      }
+      const delay = Math.min(15000, 1000 * (2 ** reconnectAttempts));
+      reconnectAttempts += 1;
+      reconnectTimer = window.setTimeout(() => {
+        reconnectTimer = null;
+        if (!isLeaving && !liveRoom) connectToRoom();
+      }, delay);
     }
 
     function bindLiveKitEvents(room, RoomEvent, Track) {
@@ -927,6 +945,7 @@
       room.on(RoomEvent.Reconnected, () => {
         if (reconnectTimer) window.clearTimeout(reconnectTimer);
         reconnectTimer = null;
+        reconnectAttempts = 0;
         showToast('Соединение восстановлено');
         room.remoteParticipants.forEach(renderRemoteParticipant);
       });
@@ -934,11 +953,7 @@
         if (isLeaving) return;
         if (liveRoom === room) liveRoom = null;
         showToast('Связь прервалась. Переподключаемся…', 3000);
-        if (reconnectTimer) window.clearTimeout(reconnectTimer);
-        reconnectTimer = window.setTimeout(() => {
-          reconnectTimer = null;
-          if (!isLeaving && !liveRoom) connectToRoom();
-        }, 1500);
+        scheduleRoomReconnect();
       });
     }
 
@@ -959,6 +974,8 @@
         showToast('Откройте комнату кнопкой из Telegram-группы', 3500);
         return;
       }
+      const hadSessionBeforeConnect = Boolean(roomSessionToken);
+      let joinResponseStatus = 0;
       try {
         const roomId = match[1];
         activeRoomId = roomId;
@@ -966,6 +983,7 @@
           method: 'POST',
           headers: { 'X-Telegram-Init-Data': initData }
         });
+        joinResponseStatus = response.status;
         const payload = await response.json();
         if (!response.ok) {
           if (payload.error === 'ROOM_FULL') throw new Error('В комнате уже 4 участника');
@@ -979,6 +997,7 @@
         liveRoom = new Room({ adaptiveStream: true, dynacast: true });
         bindLiveKitEvents(liveRoom, RoomEvent, Track);
         await liveRoom.connect(payload.serverUrl, payload.token, { autoSubscribe: true });
+        reconnectAttempts = 0;
         participantCount = liveRoom.remoteParticipants.size + 1;
         updateParticipantCount();
         liveRoom.remoteParticipants.forEach(renderRemoteParticipant);
@@ -1019,11 +1038,12 @@
         window.addEventListener('pageshow', () => sendHeartbeat());
       } catch (error) {
         if (liveRoom) { try { await liveRoom.disconnect(); } catch (disconnectError) {} liveRoom = null; }
-        if (roomSessionToken && match) {
+        if (!hadSessionBeforeConnect && roomSessionToken && match) {
           fetch(apiBase + '/api/rooms/' + match[1] + '/leave', { method: 'POST', headers: { 'X-Room-Session': roomSessionToken }, keepalive: true }).catch(() => {});
           roomSessionToken = null;
         }
         showToast(error instanceof Error ? error.message : 'Не удалось подключиться', 3500);
+        if (hadSessionBeforeConnect && (joinResponseStatus === 0 || joinResponseStatus === 429 || joinResponseStatus >= 500)) scheduleRoomReconnect();
       } finally {
         isConnecting = false;
       }
