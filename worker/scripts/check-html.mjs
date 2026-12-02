@@ -44,10 +44,10 @@ if (screenShareMenuIndex < 0 || manageMenuIndex < 0 || screenShareMenuIndex > ma
   throw new Error("Screen sharing must be the first room menu action");
 }
 for (const marker of [
-  'id="screenShareViewer"',
+  "screenShareViewer.id = 'screenShareViewer'",
   'id="screenShareVideo"',
   "Track.Source.ScreenShare",
-  "setScreenShareEnabled(nextState",
+  "setScreenShareEnabled(",
   "room-menu-card::before",
   "cubic-bezier(.16,1,.3,1)",
   "track.attach(screenShareVideo)",
