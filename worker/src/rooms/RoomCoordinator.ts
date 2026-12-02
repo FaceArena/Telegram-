@@ -5,6 +5,7 @@ export interface RoomParticipant extends Record<string, string | number | null |
   userId: string;
   displayName: string;
   username: string | null;
+  photoUrl: string | null;
   joinedAt: number;
   lastSeen: number;
 }
@@ -45,8 +46,9 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
         "CREATE TABLE IF NOT EXISTS room (room_id TEXT PRIMARY KEY, group_id TEXT NOT NULL, creator_id TEXT NOT NULL, creator_name TEXT NOT NULL, created_at INTEGER NOT NULL, status TEXT NOT NULL, livekit_room_name TEXT NOT NULL, telegram_message_id INTEGER)",
       );
       this.ctx.storage.sql.exec(
-        "CREATE TABLE IF NOT EXISTS participants (user_id TEXT PRIMARY KEY, display_name TEXT NOT NULL, username TEXT, joined_at INTEGER NOT NULL, last_seen INTEGER NOT NULL, revoking INTEGER NOT NULL DEFAULT 0)",
+        "CREATE TABLE IF NOT EXISTS participants (user_id TEXT PRIMARY KEY, display_name TEXT NOT NULL, username TEXT, photo_url TEXT, joined_at INTEGER NOT NULL, last_seen INTEGER NOT NULL, revoking INTEGER NOT NULL DEFAULT 0)",
       );
+      try { this.ctx.storage.sql.exec("ALTER TABLE participants ADD COLUMN photo_url TEXT"); } catch { /* Column already exists */ }
     });
   }
 
@@ -90,12 +92,12 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
     ).toArray();
     if (!rows.length) throw new Error("Room not found");
     const participants = this.ctx.storage.sql.exec<RoomParticipant>(
-      "SELECT user_id AS userId, display_name AS displayName, username, joined_at AS joinedAt, last_seen AS lastSeen FROM participants ORDER BY joined_at ASC",
+      "SELECT user_id AS userId, display_name AS displayName, username, photo_url AS photoUrl, joined_at AS joinedAt, last_seen AS lastSeen FROM participants ORDER BY joined_at ASC",
     ).toArray();
     return { room: rows[0], participants, capacity: 4 };
   }
 
-  async join(input: { userId: string; displayName: string; username?: string }): Promise<RoomSnapshot> {
+  async join(input: { userId: string; displayName: string; username?: string; photoUrl?: string }): Promise<RoomSnapshot> {
     const snapshot = this.getSnapshot();
     if (snapshot.room.status !== "active") throw new Error("ROOM_CLOSED");
 
@@ -114,10 +116,11 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
     if (!existing.length && count >= 4) throw new Error("ROOM_FULL");
 
     this.ctx.storage.sql.exec(
-      "INSERT INTO participants (user_id, display_name, username, joined_at, last_seen, revoking) VALUES (?, ?, ?, ?, ?, 0) ON CONFLICT(user_id) DO UPDATE SET display_name = excluded.display_name, username = excluded.username, last_seen = excluded.last_seen",
+      "INSERT INTO participants (user_id, display_name, username, photo_url, joined_at, last_seen, revoking) VALUES (?, ?, ?, ?, ?, ?, 0) ON CONFLICT(user_id) DO UPDATE SET display_name = excluded.display_name, username = excluded.username, photo_url = excluded.photo_url, last_seen = excluded.last_seen",
       input.userId,
       input.displayName,
       input.username ?? null,
+      input.photoUrl ?? null,
       now,
       now,
     );
