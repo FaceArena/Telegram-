@@ -53,7 +53,13 @@ for (const marker of [
   "track.attach(screenShareVideo)",
   "item.card.insertBefore(screenShareViewer, item.videoWrap)",
   "screen-share-focus",
-  "audio: false, contentHint: 'detail'",
+  "contentHint: 'motion'",
+  "frameRate: 40",
+  "maxFramerate: 40",
+  "maxBitrate: 6500000",
+  "maintain-framerate",
+  "audio-settings-card::before",
+  "remote-participant-card {",
 ]) {
   if (!html.includes(marker)) throw new Error(`Missing screen-share / liquid-glass behavior: ${marker}`);
 }
