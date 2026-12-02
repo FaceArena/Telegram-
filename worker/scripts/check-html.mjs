@@ -51,7 +51,7 @@ for (const marker of [
   "room-menu-card::before",
   "cubic-bezier(.16,1,.3,1)",
   "track.attach(screenShareVideo)",
-  "item.card.insertBefore(screenShareViewer, item.videoWrap)",
+  "item.card.insertBefore(screenShareViewer, item.card.firstChild)",
   "screen-share-focus",
   "contentHint: 'motion'",
   "frameRate: 40",
