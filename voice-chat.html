@@ -559,6 +559,7 @@
     let isLeaving = false;
     const apiBase = (document.querySelector('meta[name="voice-rooms-api"]')?.content || window.VOICE_ROOMS_API || window.location.origin).replace(/\/+$/, '');
     const remoteNodes = new Map();
+    const participantProfiles = new Map();
     let activeRoomId = null;
 
     // ====================== Helpers ======================
@@ -699,17 +700,62 @@
       el.textContent = n + ' ' + word;
     }
 
+    function openTelegramProfile(profile) {
+      if (!profile?.userId) return;
+      if (profile.username) {
+        const url = 'https://t.me/' + encodeURIComponent(profile.username);
+        if (tg?.openTelegramLink) tg.openTelegramLink(url);
+        else window.open(url, '_blank', 'noopener');
+        return;
+      }
+      const deepLink = 'tg://user?id=' + encodeURIComponent(profile.userId);
+      window.location.href = deepLink;
+    }
+
+    function applyParticipantProfile(profile) {
+      if (!profile?.userId) return;
+      const id = String(profile.userId);
+      participantProfiles.set(id, profile);
+      const item = remoteNodes.get(id);
+      if (!item) return;
+      const name = item.card.querySelector('.participant-name');
+      if (name && profile.displayName) name.textContent = profile.displayName;
+      const avatar = item.card.querySelector('.avatar');
+      if (avatar) {
+        avatar.dataset.userId = id;
+        avatar.textContent = getInitials(profile.displayName || 'Участник');
+        if (profile.photoUrl) {
+          const image = document.createElement('img');
+          image.alt = '';
+          image.referrerPolicy = 'no-referrer';
+          image.onload = () => {
+            if (avatar.isConnected && avatar.dataset.userId === id) avatar.replaceChildren(image);
+          };
+          image.onerror = () => {};
+          image.src = profile.photoUrl;
+        }
+      }
+      item.card.querySelector('.participant-name')?.setAttribute('role', 'button');
+    }
+
+    function syncParticipantProfiles(profiles) {
+      if (!Array.isArray(profiles)) return;
+      const activeIds = new Set(profiles.map(profile => String(profile.userId)));
+      profiles.forEach(applyParticipantProfile);
+      for (const id of participantProfiles.keys()) {
+        if (!activeIds.has(id)) participantProfiles.delete(id);
+      }
+    }
+
     function renderRemoteParticipant(participant) {
-      const id = participant.identity;
-      const displayName = participant.name || 'Участник';
+      const id = String(participant.identity);
+      const profile = participantProfiles.get(id);
+      const displayName = profile?.displayName || participant.name || 'Участник';
       if (remoteNodes.has(id)) {
         const existing = remoteNodes.get(id);
         const name = existing.card.querySelector('.participant-name');
-        if (name && name.textContent !== displayName) {
-          name.textContent = displayName;
-          const avatar = existing.card.querySelector('.avatar');
-          if (avatar && !avatar.querySelector('img')) avatar.textContent = getInitials(displayName);
-        }
+        if (name && name.textContent !== displayName) name.textContent = displayName;
+        if (profile) applyParticipantProfile(profile);
         return existing;
       }
 
@@ -738,43 +784,23 @@
       row.appendChild(info);
       remoteParticipantsEl.appendChild(card);
       remoteNodes.set(id, { card, videoWrap });
-
-      loadRemoteAvatar(id, avatar);
+      if (profile) applyParticipantProfile(profile);
       return { card, videoWrap };
     }
 
-    async function loadRemoteAvatar(userId, avatar) {
-      if (!activeRoomId || !roomSessionToken) return;
-      try {
-        const response = await fetch(apiBase + '/api/rooms/' + activeRoomId + '/profile-photo', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Room-Session': roomSessionToken
-          },
-          body: JSON.stringify({ userId })
-        });
-        if (!response.ok) return;
-        const imageBlob = await response.blob();
-        if (!imageBlob.type.startsWith('image/') || !avatar.isConnected) return;
-
-        const image = document.createElement('img');
-        image.alt = '';
-        image.referrerPolicy = 'no-referrer';
-        const objectUrl = URL.createObjectURL(imageBlob);
-        image.onload = () => {
-          if (avatar.isConnected && avatar.dataset.userId === userId) avatar.replaceChildren(image);
-          else URL.revokeObjectURL(objectUrl);
-        };
-        image.onerror = () => URL.revokeObjectURL(objectUrl);
-        image.src = objectUrl;
-      } catch (error) {}
-    }
+    remoteParticipantsEl.addEventListener('click', event => {
+      const target = event.target.closest('.avatar, .participant-name');
+      if (!target) return;
+      const id = String(target.closest('.remote-participant')?.dataset.participantId || target.dataset.userId || '');
+      const profile = participantProfiles.get(id);
+      if (profile) openTelegramProfile(profile);
+    });
 
     function removeRemoteParticipant(identity) {
       const item = remoteNodes.get(identity);
       if (item) item.card.remove();
       remoteNodes.delete(identity);
+      participantProfiles.delete(String(identity));
       participantCount = liveRoom ? liveRoom.remoteParticipants.size + 1 : 1;
       updateParticipantCount();
     }
@@ -839,6 +865,7 @@
           throw new Error(payload.message || payload.error || 'Не удалось войти в комнату');
         }
         roomSessionToken = payload.sessionToken;
+        syncParticipantProfiles(payload.participants);
         livekitModule = await import('https://cdn.jsdelivr.net/npm/livekit-client@2.20.1/dist/livekit-client.esm.mjs');
         const { Room, RoomEvent, Track } = livekitModule;
         liveRoom = new Room({ adaptiveStream: true, dynacast: true });
@@ -859,6 +886,9 @@
             if (!beat.ok) {
               showToast('Комната завершена');
               await leaveRoom(false);
+            } else {
+              const beatPayload = await beat.json();
+              syncParticipantProfiles(beatPayload.participants);
             }
           } catch (error) {}
         }, 30000);
