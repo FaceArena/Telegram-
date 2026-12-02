@@ -1,0 +1,231 @@
+import { RoomCoordinator } from "./rooms/RoomCoordinator";
+import { verifyTelegramInitData } from "./security/telegram";
+import { createParticipantToken, createRoomOnLiveKit } from "./livekit/jwt";
+
+export interface Env {
+  ROOMS: DurableObjectNamespace<RoomCoordinator>;
+  BOT_TOKEN: string;
+  BOT_USERNAME: string;
+  MINI_APP_URL: string;
+  TELEGRAM_WEBHOOK_SECRET: string;
+  LIVEKIT_URL: string;
+  LIVEKIT_API_KEY: string;
+  LIVEKIT_API_SECRET: string;
+  APP_ORIGIN: string;
+}
+
+interface TelegramUpdate {
+  message?: {
+    message_id: number;
+    text?: string;
+    chat: { id: number; type: string; title?: string };
+    from?: { id: number; first_name?: string; last_name?: string; username?: string };
+  };
+}
+
+function json(data: unknown, status = 200): Response {
+  return Response.json(data, {
+    status,
+    headers: { "Cache-Control": "no-store" },
+  });
+}
+
+function safeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+async function telegramApi(env: Env, method: string, body: Record<string, unknown>): Promise<any> {
+  const response = await fetch("https://api.telegram.org/bot" + env.BOT_TOKEN + "/" + method, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const result = await response.json() as { ok?: boolean; result?: any; description?: string };
+  if (!response.ok || !result.ok) {
+    throw new Error("Telegram API " + method + " failed: " + (result.description ?? response.status));
+  }
+  return result.result;
+}
+
+async function authenticate(request: Request, env: Env) {
+  const raw = request.headers.get("X-Telegram-Init-Data") ?? "";
+  return verifyTelegramInitData(raw, env.BOT_TOKEN);
+}
+
+async function requireGroupMember(env: Env, groupId: string, userId: number): Promise<void> {
+  const result = await telegramApi(env, "getChatMember", { chat_id: groupId, user_id: userId });
+  const status = result.status as string;
+  if (status === "left" || status === "kicked" || (status === "restricted" && result.is_member !== true)) {
+    throw new Error("NOT_GROUP_MEMBER");
+  }
+}
+
+function displayName(user: { first_name?: string; last_name?: string; username?: string }): string {
+  const full = [user.first_name, user.last_name].filter(Boolean).join(" ").trim();
+  return (full || (user.username ? "@" + user.username : "Участник")).slice(0, 80);
+}
+
+async function handleTelegramWebhook(request: Request, env: Env): Promise<Response> {
+  const supplied = request.headers.get("X-Telegram-Bot-Api-Secret-Token") ?? "";
+  if (!env.TELEGRAM_WEBHOOK_SECRET || !safeEqual(supplied, env.TELEGRAM_WEBHOOK_SECRET)) {
+    return json({ error: "Unauthorized" }, 401);
+  }
+
+  const update = await request.json() as TelegramUpdate;
+  const message = update.message;
+  if (!message?.text || !message.from || !["group", "supergroup"].includes(message.chat.type)) {
+    return json({ ok: true });
+  }
+
+  const command = message.text.trim().split(/\s+/)[0].split("@")[0].toLowerCase();
+  if (!["/создать", "/create_room", "/create"].includes(command)) return json({ ok: true });
+  if (command === "/создать" && !/^\/создать(?:@\w+)?\s+комнату\b/i.test(message.text.trim())) {
+    return json({ ok: true });
+  }
+
+  const roomId = crypto.randomUUID().replace(/-/g, "");
+  const livekitRoomName = "voice_" + roomId;
+  const name = displayName(message.from);
+  const stub = env.ROOMS.getByName(roomId);
+
+  try {
+    await stub.createRoom({
+      roomId,
+      groupId: String(message.chat.id),
+      creatorId: String(message.from.id),
+      creatorName: name,
+      livekitRoomName,
+    });
+    await createRoomOnLiveKit(env.LIVEKIT_URL, env.LIVEKIT_API_KEY, env.LIVEKIT_API_SECRET, livekitRoomName);
+
+    const launchUrl = new URL(env.MINI_APP_URL);
+    launchUrl.searchParams.set("startapp", "vr_" + roomId);
+    const sent = await telegramApi(env, "sendMessage", {
+      chat_id: message.chat.id,
+      text: "Голосовая комната создана\\nСоздатель: " + name + "\\nУчастников: 0/4",
+      reply_to_message_id: message.message_id,
+      reply_markup: {
+        inline_keyboard: [[{ text: "Перейти в комнату", url: launchUrl.toString() }]],
+      },
+    });
+    await stub.setTelegramMessageId(sent.message_id);
+  } catch (error) {
+    await stub.leave(String(message.from.id)).catch(() => undefined);
+    return json({ ok: false, error: error instanceof Error ? error.message : "Room creation failed" }, 500);
+  }
+
+  return json({ ok: true });
+}
+
+async function updateGroupCard(env: Env, snapshot: Awaited<ReturnType<RoomCoordinator["getSnapshot"]>>): Promise<void> {
+  if (!snapshot.room.telegramMessageId) return;
+  const closed = snapshot.room.status === "closed";
+  const text = closed
+    ? "Голосовая комната завершена"
+    : "Голосовая комната\\nСоздатель: " + snapshot.room.creatorName + "\\nУчастников: " + snapshot.participants.length + "/4";
+  await telegramApi(env, "editMessageText", {
+    chat_id: snapshot.room.groupId,
+    message_id: snapshot.room.telegramMessageId,
+    text,
+  }).catch(() => undefined);
+}
+
+function roomStub(env: Env, roomId: string): DurableObjectStub<RoomCoordinator> {
+  if (!/^[a-f0-9]{32}$/.test(roomId)) throw new Error("INVALID_ROOM_ID");
+  return env.ROOMS.getByName(roomId);
+}
+
+async function handleRoomRequest(request: Request, env: Env, roomId: string, action: string): Promise<Response> {
+  let auth;
+  try {
+    auth = await authenticate(request, env);
+  } catch (error) {
+    return json({ error: error instanceof Error ? error.message : "Unauthorized" }, 401);
+  }
+
+  let stub: DurableObjectStub<RoomCoordinator>;
+  let snapshot;
+  try {
+    stub = roomStub(env, roomId);
+    snapshot = await stub.getSnapshot();
+  } catch {
+    return json({ error: "Room not found" }, 404);
+  }
+
+  if (auth.startParam !== "vr_" + roomId) return json({ error: "Open this room using its button in the Telegram group" }, 403);
+
+  try {
+    await requireGroupMember(env, snapshot.room.groupId, auth.user.id);
+  } catch (error) {
+    const status = error instanceof Error && error.message === "NOT_GROUP_MEMBER" ? 403 : 502;
+    return json({ error: status === 403 ? "You are not a member of the group that created this room" : "Could not verify group membership" }, status);
+  }
+
+  const userId = String(auth.user.id);
+  const name = displayName(auth.user);
+
+  try {
+    if (action === "join") {
+      snapshot = await stub.join({ userId, displayName: name, username: auth.user.username });
+      const token = await createParticipantToken(
+        env.LIVEKIT_API_KEY,
+        env.LIVEKIT_API_SECRET,
+        snapshot.room.livekitRoomName,
+        userId,
+        name,
+      );
+      return json({
+        token,
+        serverUrl: env.LIVEKIT_URL,
+        roomId,
+        roomName: snapshot.room.livekitRoomName,
+        participants: snapshot.participants,
+        capacity: 4,
+      });
+    }
+
+    if (action === "heartbeat") {
+      snapshot = await stub.heartbeat(userId);
+      return json({ ok: true, participants: snapshot.participants });
+    }
+
+    if (action === "leave") {
+      const result = await stub.leave(userId);
+      await updateGroupCard(env, result.snapshot);
+      return json({ ok: true, closed: result.closed, participants: result.snapshot.participants });
+    }
+
+    return json({ error: "Not found" }, 404);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Request failed";
+    if (message === "ROOM_FULL") return json({ error: "ROOM_FULL", message: "В комнате уже 4 участника" }, 409);
+    if (message === "ROOM_CLOSED") return json({ error: "ROOM_CLOSED", message: "Комната уже закрыта" }, 410);
+    if (message === "NOT_IN_ROOM") return json({ error: "NOT_IN_ROOM" }, 409);
+    return json({ error: message }, 500);
+  }
+}
+
+export { RoomCoordinator };
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+    if (request.method === "POST" && url.pathname === "/telegram/webhook") {
+      return handleTelegramWebhook(request, env);
+    }
+
+    const match = url.pathname.match(/^\/api\/rooms\/([a-f0-9]{32})\/(join|heartbeat|leave)$/);
+    if (match && request.method === "POST") {
+      return handleRoomRequest(request, env, match[1], match[2]);
+    }
+
+    if (request.method === "GET" && url.pathname === "/health") {
+      return json({ ok: true, service: "telegram-voice-rooms" });
+    }
+
+    return json({ error: "Not found" }, 404);
+  },
+};
