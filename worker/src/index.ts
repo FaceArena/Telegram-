@@ -1,6 +1,6 @@
 import { RoomCoordinator } from "./rooms/RoomCoordinator";
 import { verifyTelegramInitData } from "./security/telegram";
-import { createParticipantToken, createRoomOnLiveKit } from "./livekit/jwt";
+import { createParticipantToken, createRoomOnLiveKit, removeParticipantFromLiveKit } from "./livekit/jwt";
 import { createRoomSessionToken, verifyRoomSessionToken } from "./security/session";
 
 export interface Env {
@@ -236,6 +236,13 @@ async function handleRoomRequest(request: Request, env: Env, roomId: string, act
         });
       } catch (error) {
         if (joined) {
+          await removeParticipantFromLiveKit(
+            env.LIVEKIT_URL,
+            env.LIVEKIT_API_KEY,
+            env.LIVEKIT_API_SECRET,
+            snapshot.room.livekitRoomName,
+            userId,
+          ).catch(() => undefined);
           const result = await stub.leave(userId).catch(() => null);
           if (result) await updateGroupCard(env, result.snapshot);
         }
@@ -249,6 +256,13 @@ async function handleRoomRequest(request: Request, env: Env, roomId: string, act
     }
 
     if (action === "leave") {
+      await removeParticipantFromLiveKit(
+        env.LIVEKIT_URL,
+        env.LIVEKIT_API_KEY,
+        env.LIVEKIT_API_SECRET,
+        snapshot.room.livekitRoomName,
+        userId,
+      );
       const result = await stub.leave(userId);
       await updateGroupCard(env, result.snapshot);
       return apiJson(request, env, { ok: true, closed: result.closed, participants: result.snapshot.participants });
