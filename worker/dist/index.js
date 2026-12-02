@@ -124,6 +124,9 @@ var RoomCoordinator = class extends DurableObject {
         this.ctx.storage.sql.exec("ALTER TABLE participants ADD COLUMN mic_enabled INTEGER NOT NULL DEFAULT 0");
       } catch {
       }
+      this.ctx.storage.sql.exec(
+        "CREATE TABLE IF NOT EXISTS banned_participants (user_id TEXT PRIMARY KEY, banned_at INTEGER NOT NULL)"
+      );
     });
   }
   async createRoom(input) {
@@ -164,6 +167,11 @@ var RoomCoordinator = class extends DurableObject {
   async join(input) {
     const snapshot = this.getSnapshot();
     if (snapshot.room.status !== "active") throw new Error("ROOM_CLOSED");
+    const banned = this.ctx.storage.sql.exec(
+      "SELECT user_id AS userId FROM banned_participants WHERE user_id = ?",
+      input.userId
+    ).toArray();
+    if (banned.length) throw new Error("ROOM_BANNED");
     const now = Date.now();
     const existing = this.ctx.storage.sql.exec(
       "SELECT user_id AS userId, revoking FROM participants WHERE user_id = ?",
@@ -190,6 +198,11 @@ var RoomCoordinator = class extends DurableObject {
     return this.getSnapshot();
   }
   async heartbeat(userId, micEnabled) {
+    const banned = this.ctx.storage.sql.exec(
+      "SELECT user_id AS userId FROM banned_participants WHERE user_id = ?",
+      userId
+    ).toArray();
+    if (banned.length) throw new Error("ROOM_BANNED");
     const now = Date.now();
     const result = this.ctx.storage.sql.exec(
       "UPDATE participants SET last_seen = ?, mic_enabled = ? WHERE user_id = ? AND revoking = 0",
@@ -203,6 +216,39 @@ var RoomCoordinator = class extends DurableObject {
     ).one().count;
     await this.ctx.storage.setAlarm(now + (pendingRevocations > 0 ? 3e4 : 12e4));
     return this.getSnapshot();
+  }
+  async kick(actorId, targetUserId) {
+    const room = this.ctx.storage.sql.exec(
+      "SELECT creator_id AS creatorId, status FROM room LIMIT 1"
+    ).toArray()[0];
+    if (!room || room.status !== "active") throw new Error("ROOM_CLOSED");
+    if (actorId !== room.creatorId || targetUserId === room.creatorId) throw new Error("FORBIDDEN");
+    const actor = this.ctx.storage.sql.exec(
+      "SELECT user_id AS userId FROM participants WHERE user_id = ? AND revoking = 0",
+      actorId
+    ).toArray();
+    if (!actor.length) throw new Error("NOT_IN_ROOM");
+    this.ctx.storage.sql.exec(
+      "INSERT INTO banned_participants (user_id, banned_at) VALUES (?, ?) ON CONFLICT(user_id) DO NOTHING",
+      targetUserId,
+      Date.now()
+    );
+    this.ctx.storage.sql.exec("DELETE FROM participants WHERE user_id = ?", targetUserId);
+    const count = this.ctx.storage.sql.exec(
+      "SELECT COUNT(*) AS count FROM participants"
+    ).one().count;
+    let closed = false;
+    if (count === 0) {
+      this.ctx.storage.sql.exec("UPDATE room SET status = 'closed'");
+      await this.ctx.storage.setAlarm(Date.now() + 24 * 60 * 60 * 1e3);
+      closed = true;
+    } else {
+      const pendingRevocations = this.ctx.storage.sql.exec(
+        "SELECT COUNT(*) AS count FROM participants WHERE revoking = 1"
+      ).one().count;
+      await this.ctx.storage.setAlarm(Date.now() + (pendingRevocations > 0 ? 3e4 : 12e4));
+    }
+    return { closed, snapshot: this.getSnapshot() };
   }
   async leave(userId) {
     this.ctx.storage.sql.exec("DELETE FROM participants WHERE user_id = ?", userId);
@@ -602,7 +648,8 @@ async function handleRoomRequest(request, env, roomId, action) {
           roomId,
           roomName: snapshot.room.livekitRoomName,
           participants: snapshot.participants,
-          capacity: 4
+          capacity: 4,
+          canKick: userId === snapshot.room.creatorId
         });
       } catch (error) {
         if (joined) {
@@ -618,6 +665,31 @@ async function handleRoomRequest(request, env, roomId, action) {
         }
         throw error;
       }
+    }
+    if (action === "kick") {
+      const body = await request.json().catch(() => ({}));
+      const targetUserId = typeof body.targetUserId === "string" ? body.targetUserId : "";
+      if (!/^\d{1,20}$/.test(targetUserId)) {
+        return apiJson(request, env, { error: "INVALID_TARGET" }, 400);
+      }
+      const result = await stub.kick(userId, targetUserId);
+      try {
+        await removeParticipantFromLiveKit(
+          env.LIVEKIT_URL,
+          env.LIVEKIT_API_KEY,
+          env.LIVEKIT_API_SECRET,
+          snapshot.room.livekitRoomName,
+          targetUserId
+        );
+      } catch (error) {
+        console.error("LiveKit participant removal failed during kick", targetUserId, error);
+      }
+      await updateGroupCard(env, result.snapshot);
+      return apiJson(request, env, {
+        ok: true,
+        closed: result.closed,
+        participants: result.snapshot.participants
+      });
     }
     if (action === "heartbeat") {
       const body = await request.json().catch(() => ({}));
@@ -646,6 +718,8 @@ async function handleRoomRequest(request, env, roomId, action) {
     if (message === "PARTICIPANT_CLEANUP") return apiJson(request, env, { error: "PARTICIPANT_CLEANUP", message: "\u0423\u0447\u0430\u0441\u0442\u043D\u0438\u043A \u0435\u0449\u0451 \u043E\u0442\u043A\u043B\u044E\u0447\u0430\u0435\u0442\u0441\u044F, \u043F\u043E\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0432\u043E\u0439\u0442\u0438 \u0447\u0435\u0440\u0435\u0437 \u043D\u0435\u0441\u043A\u043E\u043B\u044C\u043A\u043E \u0441\u0435\u043A\u0443\u043D\u0434" }, 409);
     if (message === "ROOM_CLOSED") return apiJson(request, env, { error: "ROOM_CLOSED", message: "\u041A\u043E\u043C\u043D\u0430\u0442\u0430 \u0443\u0436\u0435 \u0437\u0430\u043A\u0440\u044B\u0442\u0430" }, 410);
     if (message === "NOT_IN_ROOM") return apiJson(request, env, { error: "NOT_IN_ROOM" }, 409);
+    if (message === "ROOM_BANNED") return apiJson(request, env, { error: "ROOM_BANNED" }, 403);
+    if (message === "FORBIDDEN") return apiJson(request, env, { error: "FORBIDDEN" }, 403);
     return apiJson(request, env, { error: message }, 500);
   }
 }
@@ -660,7 +734,7 @@ var index_default = {
     if (request.method === "POST" && url.pathname === "/telegram/webhook") {
       return handleTelegramWebhook(request, env);
     }
-    const match = url.pathname.match(/^\/api\/rooms\/([a-f0-9]{32})\/(join|heartbeat|leave)$/);
+    const match = url.pathname.match(/^\/api\/rooms\/([a-f0-9]{32})\/(join|heartbeat|leave|kick)$/);
     if (match && request.method === "POST") {
       return handleRoomRequest(request, env, match[1], match[2]);
     }
