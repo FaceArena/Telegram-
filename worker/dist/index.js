@@ -114,8 +114,12 @@ var RoomCoordinator = class extends DurableObject {
         "CREATE TABLE IF NOT EXISTS room (room_id TEXT PRIMARY KEY, group_id TEXT NOT NULL, creator_id TEXT NOT NULL, creator_name TEXT NOT NULL, created_at INTEGER NOT NULL, status TEXT NOT NULL, livekit_room_name TEXT NOT NULL, telegram_message_id INTEGER)"
       );
       this.ctx.storage.sql.exec(
-        "CREATE TABLE IF NOT EXISTS participants (user_id TEXT PRIMARY KEY, display_name TEXT NOT NULL, username TEXT, joined_at INTEGER NOT NULL, last_seen INTEGER NOT NULL, revoking INTEGER NOT NULL DEFAULT 0)"
+        "CREATE TABLE IF NOT EXISTS participants (user_id TEXT PRIMARY KEY, display_name TEXT NOT NULL, username TEXT, photo_url TEXT, joined_at INTEGER NOT NULL, last_seen INTEGER NOT NULL, revoking INTEGER NOT NULL DEFAULT 0)"
       );
+      try {
+        this.ctx.storage.sql.exec("ALTER TABLE participants ADD COLUMN photo_url TEXT");
+      } catch {
+      }
     });
   }
   async createRoom(input) {
@@ -149,7 +153,7 @@ var RoomCoordinator = class extends DurableObject {
     ).toArray();
     if (!rows.length) throw new Error("Room not found");
     const participants = this.ctx.storage.sql.exec(
-      "SELECT user_id AS userId, display_name AS displayName, username, joined_at AS joinedAt, last_seen AS lastSeen FROM participants ORDER BY joined_at ASC"
+      "SELECT user_id AS userId, display_name AS displayName, username, photo_url AS photoUrl, joined_at AS joinedAt, last_seen AS lastSeen FROM participants ORDER BY joined_at ASC"
     ).toArray();
     return { room: rows[0], participants, capacity: 4 };
   }
@@ -167,10 +171,11 @@ var RoomCoordinator = class extends DurableObject {
     ).one().count;
     if (!existing.length && count >= 4) throw new Error("ROOM_FULL");
     this.ctx.storage.sql.exec(
-      "INSERT INTO participants (user_id, display_name, username, joined_at, last_seen, revoking) VALUES (?, ?, ?, ?, ?, 0) ON CONFLICT(user_id) DO UPDATE SET display_name = excluded.display_name, username = excluded.username, last_seen = excluded.last_seen",
+      "INSERT INTO participants (user_id, display_name, username, photo_url, joined_at, last_seen, revoking) VALUES (?, ?, ?, ?, ?, ?, 0) ON CONFLICT(user_id) DO UPDATE SET display_name = excluded.display_name, username = excluded.username, photo_url = excluded.photo_url, last_seen = excluded.last_seen",
       input.userId,
       input.displayName,
       input.username ?? null,
+      input.photoUrl ?? null,
       now,
       now
     );
@@ -455,37 +460,6 @@ async function requireGroupMember(env, groupId, userId) {
     throw new Error("NOT_GROUP_MEMBER");
   }
 }
-async function handleProfilePhoto(request, env) {
-  let auth;
-  try {
-    auth = await authenticate(request, env);
-  } catch {
-    return apiJson(request, env, { error: "Unauthorized" }, 401);
-  }
-  try {
-    const photos = await telegramApi(env, "getUserProfilePhotos", {
-      user_id: auth.user.id,
-      limit: 1
-    });
-    const sizes = photos.photos?.[0];
-    if (!sizes?.length) return apiJson(request, env, { error: "Profile photo not found" }, 404);
-    const photo = sizes.reduce(
-      (largest, current) => (current.file_size ?? 0) > (largest.file_size ?? 0) ? current : largest
-    );
-    const file = await telegramApi(env, "getFile", { file_id: photo.file_id });
-    if (!file.file_path) return apiJson(request, env, { error: "Profile photo unavailable" }, 404);
-    const imageResponse = await fetch(
-      "https://api.telegram.org/file/bot" + env.BOT_TOKEN + "/" + file.file_path
-    );
-    if (!imageResponse.ok) return apiJson(request, env, { error: "Profile photo download failed" }, 502);
-    const headers = corsHeaders(request, env);
-    headers.set("Content-Type", imageResponse.headers.get("Content-Type") ?? "image/jpeg");
-    headers.set("Cache-Control", "private, max-age=300");
-    return new Response(await imageResponse.arrayBuffer(), { status: 200, headers });
-  } catch {
-    return apiJson(request, env, { error: "Could not load Telegram profile photo" }, 502);
-  }
-}
 function displayName(user) {
   const full = [user.first_name, user.last_name].filter(Boolean).join(" ").trim();
   return (full || (user.username ? "@" + user.username : "\u0423\u0447\u0430\u0441\u0442\u043D\u0438\u043A")).slice(0, 80);
@@ -602,7 +576,13 @@ async function handleRoomRequest(request, env, roomId, action) {
     if (action === "join") {
       let joined = false;
       try {
-        snapshot = await stub.join({ userId, displayName: name });
+        const auth = await authenticate(request, env);
+        snapshot = await stub.join({
+          userId,
+          displayName: name,
+          username: auth.user.username,
+          photoUrl: auth.user.photo_url
+        });
         joined = true;
         const token = await createParticipantToken(
           env.LIVEKIT_API_KEY,
@@ -635,44 +615,6 @@ async function handleRoomRequest(request, env, roomId, action) {
           if (result) await updateGroupCard(env, result.snapshot);
         }
         throw error;
-      }
-    }
-    if (action === "profile-photo") {
-      if (!snapshot.participants.some((participant) => participant.userId === userId)) {
-        return apiJson(request, env, { error: "Not in this room" }, 403);
-      }
-      let targetUserId = "";
-      try {
-        const body = await request.json();
-        targetUserId = String(body.userId ?? "");
-      } catch {
-        return apiJson(request, env, { error: "Invalid request" }, 400);
-      }
-      if (!/^\d+$/.test(targetUserId) || !snapshot.participants.some((participant) => participant.userId === targetUserId)) {
-        return apiJson(request, env, { error: "Participant not found" }, 404);
-      }
-      try {
-        const photos = await telegramApi(env, "getUserProfilePhotos", {
-          user_id: Number(targetUserId),
-          limit: 1
-        });
-        const sizes = photos.photos?.[0];
-        if (!sizes?.length) return apiJson(request, env, { error: "Profile photo not found" }, 404);
-        const photo = sizes.reduce(
-          (largest, current) => (current.file_size ?? 0) > (largest.file_size ?? 0) ? current : largest
-        );
-        const file = await telegramApi(env, "getFile", { file_id: photo.file_id });
-        if (!file.file_path) return apiJson(request, env, { error: "Profile photo unavailable" }, 404);
-        const imageResponse = await fetch(
-          "https://api.telegram.org/file/bot" + env.BOT_TOKEN + "/" + file.file_path
-        );
-        if (!imageResponse.ok) return apiJson(request, env, { error: "Profile photo download failed" }, 502);
-        const headers = corsHeaders(request, env);
-        headers.set("Content-Type", imageResponse.headers.get("Content-Type") ?? "image/jpeg");
-        headers.set("Cache-Control", "private, max-age=300");
-        return new Response(await imageResponse.arrayBuffer(), { status: 200, headers });
-      } catch {
-        return apiJson(request, env, { error: "Could not load Telegram profile photo" }, 502);
       }
     }
     if (action === "heartbeat") {
@@ -712,10 +654,7 @@ var index_default = {
     if (request.method === "POST" && url.pathname === "/telegram/webhook") {
       return handleTelegramWebhook(request, env);
     }
-    if (request.method === "POST" && url.pathname === "/api/profile-photo") {
-      return handleProfilePhoto(request, env);
-    }
-    const match = url.pathname.match(/^\/api\/rooms\/([a-f0-9]{32})\/(join|heartbeat|leave|profile-photo)$/);
+    const match = url.pathname.match(/^\/api\/rooms\/([a-f0-9]{32})\/(join|heartbeat|leave)$/);
     if (match && request.method === "POST") {
       return handleRoomRequest(request, env, match[1], match[2]);
     }
