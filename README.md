@@ -29,7 +29,7 @@ Set these as Worker secrets/variables (never commit real values):
 | `LIVEKIT_URL` | Variable | LiveKit WebSocket URL, e.g. `wss://your-project.livekit.cloud` |
 | `APP_ORIGIN` | Variable | Exact HTTPS origin hosting the Mini App |
 
-The bot must be an administrator in each group if Telegram's `getChatMember` permissions require it for reliable membership checks. Grant only the permissions needed to post messages and inspect membership.
+LiveKit participant tokens are short-lived (10 minutes); LiveKit Cloud refreshes tokens for connected participants, and the Worker revokes tokens when a participant leaves. The bot must be an administrator in each group for reliable `getChatMember` checks. Grant only the permissions needed to post messages and inspect membership.
 
 ## Cloudflare resources
 
