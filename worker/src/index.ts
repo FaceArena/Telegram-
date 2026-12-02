@@ -161,7 +161,7 @@ async function handleTelegramWebhook(request: Request, env: Env): Promise<Respon
     launchUrl.searchParams.set("startapp", "vr_" + roomId);
     const sent = await telegramApi(env, "sendMessage", {
       chat_id: message.chat.id,
-      text: "Голосовая комната создана\nСоздатель: " + name + "\nУчастников: 0/4",
+      text: "Голосовая комната активна — можно присоединиться\nСоздатель: " + name + "\nУчастников: 0/4",
       reply_to_message_id: message.message_id,
       reply_markup: {
         inline_keyboard: [[{ text: "Перейти в комнату", url: launchUrl.toString() }]],
