@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { removeParticipantFromLiveKit } from "../livekit/jwt";
 
 export interface RoomParticipant extends Record<string, string | number | null | ArrayBuffer> {
   userId: string;
@@ -27,6 +28,9 @@ export interface RoomSnapshot {
 
 export interface RoomEnv {
   BOT_TOKEN: string;
+  LIVEKIT_URL: string;
+  LIVEKIT_API_KEY: string;
+  LIVEKIT_API_SECRET: string;
 }
 
 export class RoomCoordinator extends DurableObject<RoomEnv> {
@@ -151,7 +155,34 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
 
   async alarm(): Promise<void> {
     const now = Date.now();
-    this.ctx.storage.sql.exec("DELETE FROM participants WHERE last_seen < ?", now - 120_000);
+    const stale = this.ctx.storage.sql.exec<{ userId: string; lastSeen: number }>(
+      "SELECT user_id AS userId, last_seen AS lastSeen FROM participants WHERE last_seen < ?",
+      now - 120_000,
+    ).toArray();
+
+    let revocationFailed = false;
+    for (const participant of stale) {
+      try {
+        const room = this.ctx.storage.sql.exec<{ livekitRoomName: string }>(
+          "SELECT livekit_room_name AS livekitRoomName FROM room LIMIT 1",
+        ).one();
+        await removeParticipantFromLiveKit(
+          this.roomEnv.LIVEKIT_URL,
+          this.roomEnv.LIVEKIT_API_KEY,
+          this.roomEnv.LIVEKIT_API_SECRET,
+          room.livekitRoomName,
+          participant.userId,
+        );
+        this.ctx.storage.sql.exec("DELETE FROM participants WHERE user_id = ?", participant.userId);
+      } catch (error) {
+        revocationFailed = true;
+        const message = error instanceof Error ? error.message : "";
+        if (/room does not exist/i.test(message) && participant.lastSeen < now - 16 * 60_000) {
+          this.ctx.storage.sql.exec("DELETE FROM participants WHERE user_id = ?", participant.userId);
+        }
+      }
+    }
+
     const count = this.ctx.storage.sql.exec<{ count: number }>(
       "SELECT COUNT(*) AS count FROM participants",
     ).one().count;
@@ -165,7 +196,7 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
     ).toArray()[0];
 
     if (count > 0) {
-      await this.ctx.storage.setAlarm(now + 120_000);
+      await this.ctx.storage.setAlarm(now + (revocationFailed ? 30_000 : 120_000));
       if (room?.telegramMessageId) {
         await fetch("https://api.telegram.org/bot" + this.roomEnv.BOT_TOKEN + "/editMessageText", {
           method: "POST",
@@ -173,7 +204,7 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
           body: JSON.stringify({
             chat_id: room.groupId,
             message_id: room.telegramMessageId,
-            text: "Голосовая комната\\nСоздатель: " + room.creatorName + "\\nУчастников: " + count + "/4",
+            text: "Голосовая комната\nСоздатель: " + room.creatorName + "\nУчастников: " + count + "/4",
           }),
         }).catch(() => undefined);
       }
@@ -182,7 +213,7 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
 
     this.ctx.storage.sql.exec("UPDATE room SET status = 'closed'");
     if (room?.telegramMessageId) {
-      await fetch("https://api.telegram.org/bot" + this.env.BOT_TOKEN + "/editMessageText", {
+      await fetch("https://api.telegram.org/bot" + this.roomEnv.BOT_TOKEN + "/editMessageText", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
