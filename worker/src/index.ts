@@ -337,13 +337,18 @@ export default {
     }
 
     if (request.method === "GET" && url.pathname === "/setup/webhook") {
+      const commands = await telegramApi(env, "setMyCommands", {
+        commands: [
+          { command: "create", description: "Создать голосовую комнату" },
+        ],
+      });
       const webhookUrl = new URL("/telegram/webhook", request.url).toString();
-      const result = await telegramApi(env, "setWebhook", {
+      const webhook = await telegramApi(env, "setWebhook", {
         url: webhookUrl,
         secret_token: env.TELEGRAM_WEBHOOK_SECRET,
         allowed_updates: ["message"],
       });
-      return json({ ok: true, webhook: result });
+      return json({ ok: true, commands, webhook });
     }
 
     if (request.method === "GET" && url.pathname === "/health") {
