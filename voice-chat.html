@@ -762,6 +762,8 @@
       for (const id of participantProfiles.keys()) {
         if (!activeIds.has(id)) participantProfiles.delete(id);
       }
+      participantCount = profiles.length;
+      updateParticipantCount();
     }
 
     function renderRemoteParticipant(participant) {
@@ -902,22 +904,33 @@
         liveRoom.remoteParticipants.forEach(renderRemoteParticipant);
         showToast('Вы подключены к комнате');
 
-        heartbeatTimer = window.setInterval(async () => {
-          if (!liveRoom || isLeaving) return;
+        let heartbeatInFlight = false;
+        const sendHeartbeat = async () => {
+          if (!liveRoom || isLeaving || heartbeatInFlight || !roomSessionToken) return;
+          heartbeatInFlight = true;
           try {
             const beat = await fetch(apiBase + '/api/rooms/' + roomId + '/heartbeat', {
               method: 'POST',
               headers: { 'X-Room-Session': roomSessionToken }
             });
             if (!beat.ok) {
-              showToast('Комната завершена');
+              showToast('Сессия комнаты потеряна');
               await leaveRoom(false);
             } else {
               const beatPayload = await beat.json();
               syncParticipantProfiles(beatPayload.participants);
             }
-          } catch (error) {}
-        }, 30000);
+          } catch (error) {
+            // A temporary network failure must not evict an otherwise active participant.
+          } finally {
+            heartbeatInFlight = false;
+          }
+        };
+        heartbeatTimer = window.setInterval(sendHeartbeat, 30000);
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') sendHeartbeat();
+        });
+        window.addEventListener('pageshow', () => sendHeartbeat());
       } catch (error) {
         if (liveRoom) { try { await liveRoom.disconnect(); } catch (disconnectError) {} liveRoom = null; }
         if (roomSessionToken && match) {
