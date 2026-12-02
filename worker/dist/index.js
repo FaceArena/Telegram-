@@ -248,12 +248,9 @@ var RoomCoordinator = class extends DurableObject {
         );
         this.ctx.storage.sql.exec("DELETE FROM participants WHERE user_id = ?", participant.userId);
       } catch (error) {
-        revocationFailed = true;
-        const message = error instanceof Error ? error.message : "";
-        if (/room does not exist/i.test(message) && participant.lastSeen < now - 16 * 6e4) {
-          this.ctx.storage.sql.exec("DELETE FROM participants WHERE user_id = ?", participant.userId);
-        }
+        console.error("LiveKit stale participant cleanup failed", participant.userId, error);
       }
+      this.ctx.storage.sql.exec("DELETE FROM participants WHERE user_id = ?", participant.userId);
     }
     const count = this.ctx.storage.sql.exec(
       "SELECT COUNT(*) AS count FROM participants"
@@ -622,15 +619,18 @@ async function handleRoomRequest(request, env, roomId, action) {
       return apiJson(request, env, { ok: true, participants: snapshot.participants });
     }
     if (action === "leave") {
-      await removeParticipantFromLiveKit(
+      const liveKitRemoval = await removeParticipantFromLiveKit(
         env.LIVEKIT_URL,
         env.LIVEKIT_API_KEY,
         env.LIVEKIT_API_SECRET,
         snapshot.room.livekitRoomName,
         userId
-      );
+      ).then(() => null).catch((error) => error);
       const result = await stub.leave(userId);
       await updateGroupCard(env, result.snapshot);
+      if (liveKitRemoval) {
+        console.error("LiveKit participant removal failed during leave", userId, liveKitRemoval);
+      }
       return apiJson(request, env, { ok: true, closed: result.closed, participants: result.snapshot.participants });
     }
     return apiJson(request, env, { error: "Not found" }, 404);
