@@ -304,7 +304,7 @@ async function handleRoomRequest(request: Request, env: Env, roomId: string, act
         return apiJson(request, env, { error: "Invalid request" }, 400);
       }
 
-      if (!/^\\d+$/.test(targetUserId) ||
+      if (!/^\d+$/.test(targetUserId) ||
           !snapshot.participants.some((participant) => participant.userId === targetUserId)) {
         return apiJson(request, env, { error: "Participant not found" }, 404);
       }
