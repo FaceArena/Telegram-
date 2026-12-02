@@ -69,4 +69,4 @@ The deep-link \`startapp\` value is \`vr_<32-character-room-id>\`; the backend r
 
 ## Important implementation boundary
 
-This commit establishes the backend API and room lifecycle. The existing HTML frontend has not yet been wired to call these endpoints or load the LiveKit browser SDK. Do that as a separate integration step while preserving its current UI. LiveKit credentials must only exist as Worker secrets.
+The current HTML frontend now calls the Worker API and loads the LiveKit browser SDK from jsDelivr. Set the empty `meta[name="voice-rooms-api"]` value in `voice-chat.html` to the deployed Worker origin if the Mini App and Worker use different origins; otherwise same-origin routing is used. Configure `APP_ORIGIN` to the exact Mini App origin for CORS. LiveKit credentials must only exist as Worker secrets. The frontend has not yet been tested in a deployed Telegram Mini App, so camera/microphone permissions, Safari playback, and LiveKit reconnection still require an end-to-end test.
