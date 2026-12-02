@@ -31,6 +31,7 @@ export interface RoomEnv {
   LIVEKIT_URL: string;
   LIVEKIT_API_KEY: string;
   LIVEKIT_API_SECRET: string;
+  MINI_APP_URL: string;
 }
 
 export class RoomCoordinator extends DurableObject<RoomEnv> {
@@ -76,7 +77,6 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
       now,
       input.livekitRoomName,
     );
-    await this.ctx.storage.setAlarm(now + 12 * 60 * 60 * 1000);
     return (await this.getSnapshot()).room;
   }
 
@@ -224,7 +224,18 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
           body: JSON.stringify({
             chat_id: room.groupId,
             message_id: room.telegramMessageId,
-            text: "Голосовая комната\nСоздатель: " + room.creatorName + "\nУчастников: " + count + "/4",
+            text: "Голосовая комната активна — можно присоединиться\nСоздатель: " + room.creatorName + "\nУчастников: " + count + "/4",
+            reply_markup: {
+              inline_keyboard: [[{
+                text: "Перейти в комнату",
+                url: (() => {
+                  const launchUrl = new URL(this.roomEnv.MINI_APP_URL);
+                  const roomId = this.ctx.storage.sql.exec<{ roomId: string }>("SELECT room_id AS roomId FROM room LIMIT 1").one().roomId;
+                  launchUrl.searchParams.set("startapp", "vr_" + roomId);
+                  return launchUrl.toString();
+                })(),
+              }]],
+            },
           }),
         }).catch(() => undefined);
       }
@@ -241,6 +252,7 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
           chat_id: room.groupId,
           message_id: room.telegramMessageId,
           text: "Голосовая комната завершена",
+            reply_markup: { inline_keyboard: [] },
         }),
       }).catch(() => undefined);
     }
