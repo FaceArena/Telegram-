@@ -1,14 +1,14 @@
 import { DurableObject } from "cloudflare:workers";
 
-export interface RoomParticipant {
+export interface RoomParticipant extends Record<string, string | number | null | ArrayBuffer> {
   userId: string;
   displayName: string;
-  username?: string;
+  username: string | null;
   joinedAt: number;
   lastSeen: number;
 }
 
-export interface RoomRecord {
+export interface RoomRecord extends Record<string, string | number | null | ArrayBuffer> {
   roomId: string;
   groupId: string;
   creatorId: string;
@@ -16,7 +16,7 @@ export interface RoomRecord {
   createdAt: number;
   status: "active" | "closed";
   livekitRoomName: string;
-  telegramMessageId?: number;
+  telegramMessageId: number | null;
 }
 
 export interface RoomSnapshot {
@@ -159,7 +159,7 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
     const room = this.ctx.storage.sql.exec<{
       groupId: string;
       creatorName: string;
-      telegramMessageId?: number;
+      telegramMessageId: number | null;
     }>(
       "SELECT group_id AS groupId, creator_name AS creatorName, telegram_message_id AS telegramMessageId FROM room LIMIT 1",
     ).toArray()[0];
