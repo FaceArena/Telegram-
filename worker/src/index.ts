@@ -303,15 +303,21 @@ async function handleRoomRequest(request: Request, env: Env, roomId: string, act
     }
 
     if (action === "leave") {
-      await removeParticipantFromLiveKit(
+      // Remove the database participant even if LiveKit already disconnected
+      // them or its API is temporarily unavailable. Otherwise the room can
+      // remain permanently occupied and its Telegram card never closes.
+      const liveKitRemoval = await removeParticipantFromLiveKit(
         env.LIVEKIT_URL,
         env.LIVEKIT_API_KEY,
         env.LIVEKIT_API_SECRET,
         snapshot.room.livekitRoomName,
         userId,
-      );
+      ).then(() => null).catch((error) => error);
       const result = await stub.leave(userId);
       await updateGroupCard(env, result.snapshot);
+      if (liveKitRemoval) {
+        console.error("LiveKit participant removal failed during leave", userId, liveKitRemoval);
+      }
       return apiJson(request, env, { ok: true, closed: result.closed, participants: result.snapshot.participants });
     }
 
