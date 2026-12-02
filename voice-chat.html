@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Голосовой чат</title>
+  <meta name="voice-rooms-api" content="">
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <style>
     :root {
@@ -731,12 +732,14 @@
         userAvatar.classList.toggle('speaking', !isMuted && speakers.some(p => p.identity === localId));
       });
       room.on(RoomEvent.Disconnected, () => {
-        if (!isLeaving) showToast('Соединение с комнатой потеряно');
+        if (!isLeaving) {
+          showToast('Соединение с комнатой потеряно');
+          leaveRoom(false);
+        }
       });
     }
 
     async function connectToRoom() {
-      const initData = tg?.initData;
       const startParam = tg?.initDataUnsafe?.start_param;
       const match = typeof startParam === 'string' ? startParam.match(/^vr_([a-f0-9]{32})$/) : null;
       if (!initData || !match) {
@@ -764,6 +767,7 @@
         participantCount = liveRoom.remoteParticipants.size + 1;
         updateParticipantCount();
         liveRoom.remoteParticipants.forEach(renderRemoteParticipant);
+        showToast('Вы подключены к комнате');
 
         heartbeatTimer = window.setInterval(async () => {
           if (!liveRoom || isLeaving) return;
@@ -835,6 +839,7 @@
       haptic(); anim('sound', 'a-bob');
       isSoundOn = !isSoundOn;
       applySound();
+      if (isSoundOn) document.querySelectorAll('audio.remote-audio').forEach(el => el.play?.().catch(() => {}));
       showToast(isSoundOn ? 'Звук включён' : 'Звук выключен');
     });
 
@@ -874,7 +879,7 @@
       const match = typeof startParam === 'string' ? startParam.match(/^vr_([a-f0-9]{32})$/) : null;
       if (liveRoom) {
         try {
-          if (initData && match) {
+          if (roomSessionToken && match) {
             await fetch(apiBase + '/api/rooms/' + match[1] + '/leave', {
               method: 'POST',
               headers: { 'X-Room-Session': roomSessionToken },
@@ -899,7 +904,7 @@
     });
 
     window.addEventListener('pagehide', () => {
-      if (!liveRoom || !tg?.initData) return;
+      if (!liveRoom || !roomSessionToken) return;
       const startParam = tg?.initDataUnsafe?.start_param;
       const match = typeof startParam === 'string' ? startParam.match(/^vr_([a-f0-9]{32})$/) : null;
       if (match && roomSessionToken) {
