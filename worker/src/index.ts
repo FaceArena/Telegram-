@@ -1,6 +1,7 @@
 import { RoomCoordinator } from "./rooms/RoomCoordinator";
 import { verifyTelegramInitData } from "./security/telegram";
 import { createParticipantToken, createRoomOnLiveKit } from "./livekit/jwt";
+import { createRoomSessionToken, verifyRoomSessionToken } from "./security/session";
 
 export interface Env {
   ROOMS: DurableObjectNamespace<RoomCoordinator>;
@@ -8,6 +9,7 @@ export interface Env {
   BOT_USERNAME: string;
   MINI_APP_URL: string;
   TELEGRAM_WEBHOOK_SECRET: string;
+  ROOM_SESSION_SECRET: string;
   LIVEKIT_URL: string;
   LIVEKIT_API_KEY: string;
   LIVEKIT_API_SECRET: string;
@@ -39,7 +41,7 @@ function corsHeaders(request: Request, env: Env): Headers {
   if (origin && env.APP_ORIGIN && origin === env.APP_ORIGIN) {
     headers.set("Access-Control-Allow-Origin", origin);
     headers.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-    headers.set("Access-Control-Allow-Headers", "Content-Type, X-Telegram-Init-Data");
+    headers.set("Access-Control-Allow-Headers", "Content-Type, X-Telegram-Init-Data, X-Room-Session");
     headers.set("Access-Control-Max-Age", "86400");
   }
   return headers;
@@ -158,13 +160,6 @@ function roomStub(env: Env, roomId: string): DurableObjectStub<RoomCoordinator> 
 }
 
 async function handleRoomRequest(request: Request, env: Env, roomId: string, action: string): Promise<Response> {
-  let auth;
-  try {
-    auth = await authenticate(request, env);
-  } catch (error) {
-    return apiJson(request, env, { error: error instanceof Error ? error.message : "Unauthorized" }, 401);
-  }
-
   let stub: DurableObjectStub<RoomCoordinator>;
   let snapshot;
   try {
@@ -174,39 +169,78 @@ async function handleRoomRequest(request: Request, env: Env, roomId: string, act
     return apiJson(request, env, { error: "Room not found" }, 404);
   }
 
-  if (auth.startParam !== "vr_" + roomId) return apiJson(request, env, { error: "Open this room using its button in the Telegram group" }, 403);
+  let userId: string;
+  let name = "Участник";
 
   if (action === "join") {
+    let auth;
+    try {
+      auth = await authenticate(request, env);
+    } catch (error) {
+      return apiJson(request, env, { error: error instanceof Error ? error.message : "Unauthorized" }, 401);
+    }
+
+    if (auth.startParam !== "vr_" + roomId) {
+      return apiJson(request, env, { error: "Open this room using its button in the Telegram group" }, 403);
+    }
+
     try {
       await requireGroupMember(env, snapshot.room.groupId, auth.user.id);
     } catch (error) {
       const status = error instanceof Error && error.message === "NOT_GROUP_MEMBER" ? 403 : 502;
-      return apiJson(request, env, { error: status === 403 ? "You are not a member of the group that created this room" : "Could not verify group membership" }, status);
+      return apiJson(request, env, {
+        error: status === 403
+          ? "You are not a member of the group that created this room"
+          : "Could not verify group membership",
+      }, status);
+    }
+
+    userId = String(auth.user.id);
+    name = displayName(auth.user);
+  } else {
+    try {
+      const session = await verifyRoomSessionToken(
+        request.headers.get("X-Room-Session") ?? "",
+        env.ROOM_SESSION_SECRET,
+        roomId,
+      );
+      userId = session.userId;
+    } catch (error) {
+      return apiJson(request, env, { error: error instanceof Error ? error.message : "Unauthorized" }, 401);
     }
   }
 
-  const userId = String(auth.user.id);
-  const name = displayName(auth.user);
-
   try {
     if (action === "join") {
-      snapshot = await stub.join({ userId, displayName: name, username: auth.user.username });
-      await updateGroupCard(env, snapshot);
-      const token = await createParticipantToken(
-        env.LIVEKIT_API_KEY,
-        env.LIVEKIT_API_SECRET,
-        snapshot.room.livekitRoomName,
-        userId,
-        name,
-      );
-      return apiJson(request, env, {
-        token,
-        serverUrl: env.LIVEKIT_URL,
-        roomId,
-        roomName: snapshot.room.livekitRoomName,
-        participants: snapshot.participants,
-        capacity: 4,
-      });
+      let joined = false;
+      try {
+        snapshot = await stub.join({ userId, displayName: name });
+        joined = true;
+        const token = await createParticipantToken(
+          env.LIVEKIT_API_KEY,
+          env.LIVEKIT_API_SECRET,
+          snapshot.room.livekitRoomName,
+          userId,
+          name,
+        );
+        const sessionToken = await createRoomSessionToken(env.ROOM_SESSION_SECRET, roomId, userId);
+        await updateGroupCard(env, snapshot);
+        return apiJson(request, env, {
+          token,
+          sessionToken,
+          serverUrl: env.LIVEKIT_URL,
+          roomId,
+          roomName: snapshot.room.livekitRoomName,
+          participants: snapshot.participants,
+          capacity: 4,
+        });
+      } catch (error) {
+        if (joined) {
+          const result = await stub.leave(userId).catch(() => null);
+          if (result) await updateGroupCard(env, result.snapshot);
+        }
+        throw error;
+      }
     }
 
     if (action === "heartbeat") {
@@ -220,7 +254,7 @@ async function handleRoomRequest(request: Request, env: Env, roomId: string, act
       return apiJson(request, env, { ok: true, closed: result.closed, participants: result.snapshot.participants });
     }
 
-    return json({ error: "Not found" }, 404);
+    return apiJson(request, env, { error: "Not found" }, 404);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Request failed";
     if (message === "ROOM_FULL") return apiJson(request, env, { error: "ROOM_FULL", message: "В комнате уже 4 участника" }, 409);
