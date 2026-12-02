@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import { verifyTelegramInitData } from "../src/security/telegram";
 
 async function hmac(key: CryptoKey | Uint8Array, value: string): Promise<ArrayBuffer> {
+  const keyBytes = key instanceof Uint8Array ? new Uint8Array(key.byteLength) : null;
+  if (key instanceof Uint8Array && keyBytes) keyBytes.set(key);
   const cryptoKey = key instanceof Uint8Array
-    ? await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"])
+    ? await crypto.subtle.importKey("raw", keyBytes!.buffer, { name: "HMAC", hash: "SHA-256" }, false, ["sign"])
     : key;
   return crypto.subtle.sign("HMAC", cryptoKey, new TextEncoder().encode(value));
 }
