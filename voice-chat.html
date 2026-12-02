@@ -182,6 +182,22 @@
       width: 24px;
       height: 24px;
       opacity: 0.7;
+      transition: opacity .28s ease, transform .28s cubic-bezier(.2,.75,.25,1);
+    }
+
+    .mute-icon svg {
+      width: 100%;
+      height: 100%;
+      transition: fill .28s ease;
+    }
+
+    .mute-icon.is-speaking {
+      opacity: 1;
+      transform: scale(1.1);
+    }
+
+    .mute-icon.is-speaking svg {
+      fill: #30d158 !important;
     }
 
     .divider {
@@ -805,6 +821,7 @@
       element.innerHTML = enabled
         ? '<svg viewBox="0 0 24 24" fill="#8e8e93">' + MIC_PATHS + '</svg>'
         : '<svg viewBox="0 0 24 24" fill="#fff">' + MIC_PATHS + '<line x1="3" y1="3" x2="21" y2="21" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg>';
+      if (!enabled) element.classList.remove('is-speaking');
       element.setAttribute('aria-label', enabled ? 'Микрофон включён' : 'Микрофон выключен');
       element.title = enabled ? 'Микрофон включён' : 'Микрофон выключен';
     }
@@ -1043,9 +1060,13 @@
       room.on(RoomEvent.ActiveSpeakersChanged, speakers => {
         const activeIds = new Set(speakers.map(participant => String(participant.identity)));
         const localId = String(telegramLaunchUser?.id || '');
-        userAvatar.classList.toggle('speaking', !isMuted && activeIds.has(localId));
+        const localIsSpeaking = !isMuted && activeIds.has(localId);
+        userAvatar.classList.toggle('speaking', localIsSpeaking);
+        userMuteIcon.classList.toggle('is-speaking', localIsSpeaking);
         for (const [identity, item] of remoteNodes) {
-          item.card.querySelector('.avatar')?.classList.toggle('speaking', activeIds.has(identity));
+          const isSpeaking = activeIds.has(identity);
+          item.card.querySelector('.avatar')?.classList.toggle('speaking', isSpeaking);
+          item.card.querySelector('.participant-mic-icon')?.classList.toggle('is-speaking', isSpeaking);
         }
       });
       room.on(RoomEvent.Reconnecting, () => {
