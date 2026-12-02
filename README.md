@@ -11,7 +11,7 @@ Telegram group voice/video rooms using Telegram Mini Apps, Cloudflare Workers + 
 - Four participants maximum, including the creator.
 - Multiple independent rooms may exist in one group.
 - The last participant leaving closes the room.
-- The existing `voice-chat.html` visual design is intentionally untouched.
+- The existing `voice-chat.html` visual design is preserved; only participant rendering and LiveKit behavior were connected.
 
 ## Worker environment
 
@@ -21,6 +21,7 @@ Set these as Worker secrets/variables (never commit real values):
 | --- | --- | --- |
 | `BOT_TOKEN` | Secret | Telegram bot token |
 | `TELEGRAM_WEBHOOK_SECRET` | Secret | Telegram webhook secret token |
+| `ROOM_SESSION_SECRET` | Secret | At least 32 random characters; signs room-scoped 12-hour sessions |
 | `LIVEKIT_API_KEY` | Secret | LiveKit API key |
 | `LIVEKIT_API_SECRET` | Secret | LiveKit API secret |
 | `BOT_USERNAME` | Variable | Bot username without @ |
@@ -58,7 +59,7 @@ Set the same random secret in Telegram's `secret_token` parameter and Worker sec
 
 ## Mini App API contract
 
-Send the raw Telegram Web App `initData` in the `X-Telegram-Init-Data` header.
+Send raw Telegram Web App `initData` in `X-Telegram-Init-Data` for the initial join. The API then returns a room-scoped 12-hour session token used in `X-Room-Session` for heartbeats and leave requests.
 
 - `POST /api/rooms/:roomId/join` — validates initData, verifies source-group membership, reserves a seat, and returns a short-lived LiveKit token.
 - `POST /api/rooms/:roomId/heartbeat` — refreshes the participant lease.
