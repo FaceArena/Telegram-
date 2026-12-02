@@ -291,6 +291,52 @@ async function handleRoomRequest(request: Request, env: Env, roomId: string, act
       }
     }
 
+    if (action === "profile-photo") {
+      if (!snapshot.participants.some((participant) => participant.userId === userId)) {
+        return apiJson(request, env, { error: "Not in this room" }, 403);
+      }
+
+      let targetUserId = "";
+      try {
+        const body = await request.json() as { userId?: string };
+        targetUserId = String(body.userId ?? "");
+      } catch {
+        return apiJson(request, env, { error: "Invalid request" }, 400);
+      }
+
+      if (!/^\\d+$/.test(targetUserId) ||
+          !snapshot.participants.some((participant) => participant.userId === targetUserId)) {
+        return apiJson(request, env, { error: "Participant not found" }, 404);
+      }
+
+      try {
+        const photos = await telegramApi(env, "getUserProfilePhotos", {
+          user_id: Number(targetUserId),
+          limit: 1,
+        });
+        const sizes = photos.photos?.[0] as Array<{ file_id: string; file_size?: number }> | undefined;
+        if (!sizes?.length) return apiJson(request, env, { error: "Profile photo not found" }, 404);
+
+        const photo = sizes.reduce((largest, current) =>
+          (current.file_size ?? 0) > (largest.file_size ?? 0) ? current : largest
+        );
+        const file = await telegramApi(env, "getFile", { file_id: photo.file_id });
+        if (!file.file_path) return apiJson(request, env, { error: "Profile photo unavailable" }, 404);
+
+        const imageResponse = await fetch(
+          "https://api.telegram.org/file/bot" + env.BOT_TOKEN + "/" + file.file_path
+        );
+        if (!imageResponse.ok) return apiJson(request, env, { error: "Profile photo download failed" }, 502);
+
+        const headers = corsHeaders(request, env);
+        headers.set("Content-Type", imageResponse.headers.get("Content-Type") ?? "image/jpeg");
+        headers.set("Cache-Control", "private, max-age=300");
+        return new Response(await imageResponse.arrayBuffer(), { status: 200, headers });
+      } catch {
+        return apiJson(request, env, { error: "Could not load Telegram profile photo" }, 502);
+      }
+    }
+
     if (action === "heartbeat") {
       snapshot = await stub.heartbeat(userId);
       return apiJson(request, env, { ok: true, participants: snapshot.participants });
@@ -337,7 +383,7 @@ export default {
       return handleProfilePhoto(request, env);
     }
 
-    const match = url.pathname.match(/^\/api\/rooms\/([a-f0-9]{32})\/(join|heartbeat|leave)$/);
+    const match = url.pathname.match(/^\/api\/rooms\/([a-f0-9]{32})\/(join|heartbeat|leave|profile-photo)$/);
     if (match && request.method === "POST") {
       return handleRoomRequest(request, env, match[1], match[2]);
     }
