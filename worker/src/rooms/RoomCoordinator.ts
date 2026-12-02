@@ -25,7 +25,9 @@ export interface RoomSnapshot {
   capacity: number;
 }
 
-export interface RoomEnv {}
+export interface RoomEnv {
+  BOT_TOKEN: string;
+}
 
 export class RoomCoordinator extends DurableObject<RoomEnv> {
   constructor(ctx: DurableObjectState, env: RoomEnv) {
@@ -110,6 +112,7 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
       now,
       now,
     );
+    await this.ctx.storage.setAlarm(now + 120_000);
     return this.getSnapshot();
   }
 
@@ -122,6 +125,7 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
       userId,
     );
     if (result.rowsWritten === 0) throw new Error("NOT_IN_ROOM");
+    await this.ctx.storage.setAlarm(now + 120_000);
     return this.getSnapshot();
   }
 
@@ -136,12 +140,42 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
       this.ctx.storage.sql.exec("UPDATE room SET status = 'closed'");
       await this.ctx.storage.deleteAlarm();
       closed = true;
+    } else {
+      await this.ctx.storage.setAlarm(Date.now() + 120_000);
     }
     return { closed, snapshot: await this.getSnapshot() };
   }
 
   async alarm(): Promise<void> {
+    const now = Date.now();
+    this.ctx.storage.sql.exec("DELETE FROM participants WHERE last_seen < ?", now - 120_000);
+    const count = this.ctx.storage.sql.exec<{ count: number }>(
+      "SELECT COUNT(*) AS count FROM participants",
+    ).one().count;
+
+    if (count > 0) {
+      await this.ctx.storage.setAlarm(now + 120_000);
+      return;
+    }
+
     this.ctx.storage.sql.exec("UPDATE room SET status = 'closed'");
-    this.ctx.storage.sql.exec("DELETE FROM participants");
+    const room = this.ctx.storage.sql.exec<{
+      groupId: string;
+      telegramMessageId?: number;
+    }>(
+      "SELECT group_id AS groupId, telegram_message_id AS telegramMessageId FROM room LIMIT 1",
+    ).toArray()[0];
+
+    if (room?.telegramMessageId) {
+      await fetch("https://api.telegram.org/bot" + this.env.BOT_TOKEN + "/editMessageText", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          chat_id: room.groupId,
+          message_id: room.telegramMessageId,
+          text: "Голосовая комната завершена",
+        }),
+      }).catch(() => undefined);
+    }
   }
 }
