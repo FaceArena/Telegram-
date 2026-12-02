@@ -573,6 +573,7 @@
     let roomSessionToken = null;
     let heartbeatTimer = null;
     let isLeaving = false;
+    let isConnecting = false;
     const apiBase = (document.querySelector('meta[name="voice-rooms-api"]')?.content || window.VOICE_ROOMS_API || window.location.origin).replace(/\/+$/, '');
     const remoteNodes = new Map();
     const participantProfiles = new Map();
@@ -860,6 +861,8 @@
     }
 
     async function connectToRoom() {
+      if (isConnecting || liveRoom || isLeaving) return;
+      isConnecting = true;
       const initData = tg?.initData || '';
       const launchParams = new URLSearchParams(window.location.search);
       const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
@@ -870,6 +873,7 @@
         || hashParams.get('startapp');
       const match = typeof startParam === 'string' ? startParam.match(/^vr_([a-f0-9]{32})$/) : null;
       if (!initData || !match) {
+        isConnecting = false;
         showToast('Откройте комнату кнопкой из Telegram-группы', 3500);
         return;
       }
@@ -921,6 +925,8 @@
           roomSessionToken = null;
         }
         showToast(error instanceof Error ? error.message : 'Не удалось подключиться', 3500);
+      } finally {
+        isConnecting = false;
       }
     }
 
@@ -1007,13 +1013,11 @@
       if (isLeaving) return;
       isLeaving = true;
       if (heartbeatTimer) window.clearInterval(heartbeatTimer);
-      const initData = tg?.initData;
-      const startParam = tg?.initDataUnsafe?.start_param;
-      const match = typeof startParam === 'string' ? startParam.match(/^vr_([a-f0-9]{32})$/) : null;
+      const roomId = activeRoomId;
       if (liveRoom) {
         try {
-          if (roomSessionToken && match) {
-            await fetch(apiBase + '/api/rooms/' + match[1] + '/leave', {
+          if (roomSessionToken && roomId) {
+            await fetch(apiBase + '/api/rooms/' + roomId + '/leave', {
               method: 'POST',
               headers: { 'X-Room-Session': roomSessionToken },
               keepalive: true
@@ -1036,19 +1040,9 @@
       leaveRoom(true);
     });
 
-    window.addEventListener('pagehide', () => {
-      if (!liveRoom || !roomSessionToken) return;
-      const startParam = tg?.initDataUnsafe?.start_param;
-      const match = typeof startParam === 'string' ? startParam.match(/^vr_([a-f0-9]{32})$/) : null;
-      if (match && roomSessionToken) {
-        fetch(apiBase + '/api/rooms/' + match[1] + '/leave', {
-          method: 'POST',
-          headers: { 'X-Room-Session': roomSessionToken },
-          keepalive: true
-        }).catch(() => {});
-      }
-      try { liveRoom.disconnect(); } catch (error) {}
-    });
+    // Do not leave the room on pagehide: Telegram profile links and app
+    // navigation can trigger it while the user is still an active participant.
+    // A real disconnect is reconciled by the server heartbeat timeout.
 
     // ====================== Menu / Expand (optional) ======================
     document.getElementById('menuBtn').addEventListener('click', () => {
