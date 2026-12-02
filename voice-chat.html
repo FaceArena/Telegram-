@@ -1043,7 +1043,7 @@
           roomSessionToken = null;
         }
         showToast(error instanceof Error ? error.message : 'Не удалось подключиться', 3500);
-        if (hadSessionBeforeConnect && (joinResponseStatus === 0 || joinResponseStatus === 429 || joinResponseStatus >= 500)) scheduleRoomReconnect();
+        if (hadSessionBeforeConnect && (joinResponseStatus === 0 || joinResponseStatus === 200 || joinResponseStatus === 429 || joinResponseStatus >= 500)) scheduleRoomReconnect();
       } finally {
         isConnecting = false;
       }
@@ -1135,17 +1135,19 @@
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
       reconnectTimer = null;
       const roomId = activeRoomId;
-      if (liveRoom) {
+      if (roomSessionToken && roomId) {
         try {
-          if (roomSessionToken && roomId) {
-            await fetch(apiBase + '/api/rooms/' + roomId + '/leave', {
-              method: 'POST',
-              headers: { 'X-Room-Session': roomSessionToken },
-              keepalive: true
-            });
-          }
+          await fetch(apiBase + '/api/rooms/' + roomId + '/leave', {
+            method: 'POST',
+            headers: { 'X-Room-Session': roomSessionToken },
+            keepalive: true
+          });
         } catch (error) {}
+        roomSessionToken = null;
+      }
+      if (liveRoom) {
         try { await liveRoom.disconnect(); } catch (error) {}
+        liveRoom = null;
       }
       isMuted = true;
       isVideoOn = false;
