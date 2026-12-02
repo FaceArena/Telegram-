@@ -568,6 +568,19 @@
       setTimeout(() => toast.classList.remove('show'), duration);
     }
 
+    function haptic() {
+      try { tg?.HapticFeedback?.impactOccurred('light'); } catch (error) {}
+    }
+
+    function anim(name, className) {
+      const element = document.getElementById(name + 'Circle');
+      if (!element) return;
+      element.classList.remove(className);
+      void element.offsetWidth;
+      element.classList.add(className);
+      window.setTimeout(() => element.classList.remove(className), 650);
+    }
+
     function animateIcon(btn) {
       const wrap = btn.querySelector('.icon-wrap');
       if (!wrap) return;
@@ -597,23 +610,18 @@
     }
 
     // ====================== Load user from Telegram ======================
-    function loadUser() {
+    async function loadUser() {
       let name = 'Вы';
-      let avatarUrl = null;
       let initial = 'В';
+      let telegramUser = null;
 
-      if (tg && tg.initDataUnsafe && tg.initDataUnsafe.user) {
-        const user = tg.initDataUnsafe.user;
-        name = user.first_name || 'Вы';
-        if (user.last_name) name += ' ' + user.last_name;
+      if (tg?.initDataUnsafe?.user) {
+        telegramUser = tg.initDataUnsafe.user;
+        name = telegramUser.first_name || 'Вы';
+        if (telegramUser.last_name) name += ' ' + telegramUser.last_name;
         initial = getInitials(name);
-
-        // Telegram doesn't give photo_url in initData for privacy,
-        // but if you have bot API you can fetch it later.
-        // For demo we use initial.
       }
 
-      // Allow override via URL params (for testing outside Telegram)
       const params = new URLSearchParams(window.location.search);
       if (params.get('name')) {
         name = params.get('name');
@@ -624,10 +632,37 @@
       }
 
       document.getElementById('userName').textContent = name;
-      document.getElementById('userAvatar').textContent = initial;
+      const avatar = document.getElementById('userAvatar');
+      avatar.textContent = initial;
 
-      // If you later get photo_url from your backend:
-      // document.getElementById('userAvatar').innerHTML = `<img src="${avatarUrl}" alt="">`;
+      const setAvatar = (url) => {
+        if (!url) return;
+        const image = document.createElement('img');
+        image.alt = '';
+        image.referrerPolicy = 'no-referrer';
+        image.onload = () => avatar.replaceChildren(image);
+        image.onerror = () => { avatar.replaceChildren(); avatar.textContent = initial; };
+        image.src = url;
+      };
+
+      if (telegramUser?.photo_url) {
+        setAvatar(telegramUser.photo_url);
+        return;
+      }
+
+      if (tg?.initData) {
+        try {
+          const response = await fetch(apiBase + '/api/profile-photo', {
+            method: 'POST',
+            headers: { 'X-Telegram-Init-Data': tg.initData }
+          });
+          if (!response.ok) return;
+          const imageBlob = await response.blob();
+          if (!imageBlob.type.startsWith('image/')) return;
+          const objectUrl = URL.createObjectURL(imageBlob);
+          setAvatar(objectUrl);
+        } catch (error) {}
+      }
     }
 
     // ====================== LiveKit room connection ======================
@@ -740,6 +775,7 @@
     }
 
     async function connectToRoom() {
+      const initData = tg?.initData || '';
       const startParam = tg?.initDataUnsafe?.start_param;
       const match = typeof startParam === 'string' ? startParam.match(/^vr_([a-f0-9]{32})$/) : null;
       if (!initData || !match) {
