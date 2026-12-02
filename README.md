@@ -1,0 +1,72 @@
+# Telegram Voice Rooms
+
+Telegram group voice/video rooms using Telegram Mini Apps, Cloudflare Workers + Durable Objects, and LiveKit Cloud SFU.
+
+## Product rules
+
+- A group member creates a room with \`/создать комнату\` (also \`/create_room\`).
+- The bot posts a deep link in the same source group.
+- A room is not listed publicly and is bound to its originating group.
+- The backend verifies Telegram Mini App \`initData\` and checks current group membership with Bot API \`getChatMember\`.
+- Four participants maximum, including the creator.
+- Multiple independent rooms may exist in one group.
+- The last participant leaving closes the room.
+- The existing \`voice-chat.html\` visual design is intentionally untouched.
+
+## Worker environment
+
+Set these as Worker secrets/variables (never commit real values):
+
+| Name | Type | Purpose |
+| --- | --- | --- |
+| \`BOT_TOKEN\` | Secret | Telegram bot token |
+| \`TELEGRAM_WEBHOOK_SECRET\` | Secret | Telegram webhook secret token |
+| \`LIVEKIT_API_KEY\` | Secret | LiveKit API key |
+| \`LIVEKIT_API_SECRET\` | Secret | LiveKit API secret |
+| \`BOT_USERNAME\` | Variable | Bot username without @ |
+| \`MINI_APP_URL\` | Variable | Base Telegram Mini App link, e.g. \`https://t.me/YourBot/voice\` |
+| \`LIVEKIT_URL\` | Variable | LiveKit WebSocket URL, e.g. \`wss://your-project.livekit.cloud\` |
+| \`APP_ORIGIN\` | Variable | Exact HTTPS origin hosting the Mini App |
+
+The bot must be an administrator in each group if Telegram's \`getChatMember\` permissions require it for reliable membership checks. Grant only the permissions needed to post messages and inspect membership.
+
+## Cloudflare resources
+
+The Worker requires one Durable Object binding named \`ROOMS\` pointing to \`RoomCoordinator\`, with a SQLite-backed Durable Object migration. This repository previously had no Cloudflare project configuration, so do not add a Wrangler config by hand. Initialize/configure the project with the current Cloudflare \`cf\` CLI, then bind the class and create its first SQLite migration according to the current Cloudflare documentation.
+
+The worker source exports \`RoomCoordinator\` as its Durable Object class.
+
+## Install and checks
+
+From \`worker/\`:
+
+\`\`\`sh
+npm install
+npm run typecheck
+npm test
+\`\`\`
+
+## Telegram webhook
+
+Configure Telegram's webhook URL as:
+
+\`\`\`
+https://YOUR-WORKER-DOMAIN/telegram/webhook
+\`\`\`
+
+Set the same random secret in Telegram's \`secret_token\` parameter and Worker secret \`TELEGRAM_WEBHOOK_SECRET\`.
+
+## Mini App API contract
+
+Send the raw Telegram Web App \`initData\` in the \`X-Telegram-Init-Data\` header.
+
+- \`POST /api/rooms/:roomId/join\` — validates initData, verifies source-group membership, reserves a seat, and returns a short-lived LiveKit token.
+- \`POST /api/rooms/:roomId/heartbeat\` — refreshes the participant lease.
+- \`POST /api/rooms/:roomId/leave\` — releases the seat and closes the room when empty.
+- \`GET /health\` — health check.
+
+The deep-link \`startapp\` value is \`vr_<32-character-room-id>\`; the backend requires that exact value in signed Telegram initData. Do not trust URL parameters or \`initDataUnsafe\` for authorization.
+
+## Important implementation boundary
+
+This commit establishes the backend API and room lifecycle. The existing HTML frontend has not yet been wired to call these endpoints or load the LiveKit browser SDK. Do that as a separate integration step while preserving its current UI. LiveKit credentials must only exist as Worker secrets.
