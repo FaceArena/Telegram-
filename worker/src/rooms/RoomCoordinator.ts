@@ -46,9 +46,14 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
     livekitRoomName: string;
   }): Promise<RoomRecord> {
     const existing = this.ctx.storage.sql.exec<RoomRecord>(
-      "SELECT room_id AS roomId FROM room LIMIT 1",
+      "SELECT room_id AS roomId, group_id AS groupId, creator_id AS creatorId FROM room LIMIT 1",
     ).toArray();
-    if (existing.length) throw new Error("Room already initialized");
+    if (existing.length) {
+      if (existing[0].groupId !== input.groupId || existing[0].creatorId !== input.creatorId) {
+        throw new Error("Room identity conflict");
+      }
+      return (await this.getSnapshot()).room;
+    }
 
     const now = Date.now();
     this.ctx.storage.sql.exec(
@@ -109,9 +114,11 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
   }
 
   async heartbeat(userId: string): Promise<RoomSnapshot> {
+    const now = Date.now();
+    this.ctx.storage.sql.exec("DELETE FROM participants WHERE last_seen < ?", now - 120_000);
     const result = this.ctx.storage.sql.exec(
       "UPDATE participants SET last_seen = ? WHERE user_id = ?",
-      Date.now(),
+      now,
       userId,
     );
     if (result.rowsWritten === 0) throw new Error("NOT_IN_ROOM");
@@ -119,6 +126,7 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
   }
 
   async leave(userId: string): Promise<{ closed: boolean; snapshot: RoomSnapshot }> {
+    this.ctx.storage.sql.exec("DELETE FROM participants WHERE last_seen < ?", Date.now() - 120_000);
     this.ctx.storage.sql.exec("DELETE FROM participants WHERE user_id = ?", userId);
     const count = this.ctx.storage.sql.exec<{ count: number }>(
       "SELECT COUNT(*) AS count FROM participants",
