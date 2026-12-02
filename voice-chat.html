@@ -559,6 +559,7 @@
     let isLeaving = false;
     const apiBase = (document.querySelector('meta[name="voice-rooms-api"]')?.content || window.VOICE_ROOMS_API || window.location.origin).replace(/\/+$/, '');
     const remoteNodes = new Map();
+    let activeRoomId = null;
 
     // ====================== Helpers ======================
     function showToast(text, duration = 1800) {
@@ -700,20 +701,32 @@
 
     function renderRemoteParticipant(participant) {
       const id = participant.identity;
-      if (remoteNodes.has(id)) return remoteNodes.get(id);
+      const displayName = participant.name || 'Участник';
+      if (remoteNodes.has(id)) {
+        const existing = remoteNodes.get(id);
+        const name = existing.card.querySelector('.participant-name');
+        if (name && name.textContent !== displayName) {
+          name.textContent = displayName;
+          const avatar = existing.card.querySelector('.avatar');
+          if (avatar && !avatar.querySelector('img')) avatar.textContent = getInitials(displayName);
+        }
+        return existing;
+      }
+
       const row = document.createElement('div');
       row.className = 'remote-participant';
       row.dataset.participantId = id;
 
       const avatar = document.createElement('div');
       avatar.className = 'avatar';
-      avatar.textContent = getInitials(participant.name || 'Участник');
+      avatar.dataset.userId = id;
+      avatar.textContent = getInitials(displayName);
 
       const info = document.createElement('div');
       info.className = 'participant-info';
       const name = document.createElement('div');
       name.className = 'participant-name';
-      name.textContent = participant.name || 'Участник';
+      name.textContent = displayName;
       info.appendChild(name);
 
       const videoWrap = document.createElement('div');
@@ -725,7 +738,37 @@
       row.appendChild(info);
       remoteParticipantsEl.appendChild(card);
       remoteNodes.set(id, { card, videoWrap });
+
+      loadRemoteAvatar(id, avatar);
       return { card, videoWrap };
+    }
+
+    async function loadRemoteAvatar(userId, avatar) {
+      if (!activeRoomId || !roomSessionToken) return;
+      try {
+        const response = await fetch(apiBase + '/api/rooms/' + activeRoomId + '/profile-photo', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Room-Session': roomSessionToken
+          },
+          body: JSON.stringify({ userId })
+        });
+        if (!response.ok) return;
+        const imageBlob = await response.blob();
+        if (!imageBlob.type.startsWith('image/') || !avatar.isConnected) return;
+
+        const image = document.createElement('img');
+        image.alt = '';
+        image.referrerPolicy = 'no-referrer';
+        const objectUrl = URL.createObjectURL(imageBlob);
+        image.onload = () => {
+          if (avatar.isConnected && avatar.dataset.userId === userId) avatar.replaceChildren(image);
+          else URL.revokeObjectURL(objectUrl);
+        };
+        image.onerror = () => URL.revokeObjectURL(objectUrl);
+        image.src = objectUrl;
+      } catch (error) {}
     }
 
     function removeRemoteParticipant(identity) {
@@ -784,6 +827,7 @@
       }
       try {
         const roomId = match[1];
+        activeRoomId = roomId;
         const response = await fetch(apiBase + '/api/rooms/' + roomId + '/join', {
           method: 'POST',
           headers: { 'X-Telegram-Init-Data': initData }
