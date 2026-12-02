@@ -616,6 +616,30 @@
   <script>
     // ====================== Telegram WebApp ======================
     const tg = window.Telegram?.WebApp;
+    // Telegram iOS can expose launch data in the URL before/without the JS bridge.
+    // Keep the signed initData intact: the Worker verifies its original query string.
+    const launchQuery = new URLSearchParams(window.location.search);
+    const launchHash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const telegramInitData = tg?.initData
+      || launchQuery.get('tgWebAppData')
+      || launchHash.get('tgWebAppData')
+      || '';
+    const telegramInitParams = new URLSearchParams(telegramInitData);
+    let telegramLaunchUser = tg?.initDataUnsafe?.user || null;
+    if (!telegramLaunchUser) {
+      try {
+        const rawUser = telegramInitParams.get('user');
+        if (rawUser) telegramLaunchUser = JSON.parse(rawUser);
+      } catch (error) {}
+    }
+    function getTelegramStartParam() {
+      return tg?.initDataUnsafe?.start_param
+        || launchQuery.get('tgWebAppStartParam')
+        || launchQuery.get('startapp')
+        || launchHash.get('tgWebAppStartParam')
+        || launchHash.get('startapp')
+        || telegramInitParams.get('start_param');
+    }
     window.addEventListener('error', (event) => {
       const message = event?.message || 'Ошибка запуска приложения';
       const toast = document.getElementById('toast');
@@ -716,8 +740,8 @@
       let initial = 'В';
       let telegramUser = null;
 
-      if (tg?.initDataUnsafe?.user) {
-        telegramUser = tg.initDataUnsafe.user;
+      if (telegramLaunchUser) {
+        telegramUser = telegramLaunchUser;
         name = telegramUser.first_name || 'Вы';
         if (telegramUser.last_name) name += ' ' + telegramUser.last_name;
         initial = getInitials(name);
@@ -751,11 +775,11 @@
         return;
       }
 
-      if (tg?.initData) {
+      if (telegramInitData) {
         try {
           const response = await fetch(apiBase + '/api/profile-photo', {
             method: 'POST',
-            headers: { 'X-Telegram-Init-Data': tg.initData }
+            headers: { 'X-Telegram-Init-Data': telegramInitData }
           });
           if (!response.ok) return;
           const imageBlob = await response.blob();
@@ -1018,7 +1042,7 @@
       room.on(RoomEvent.TrackUnsubscribed, track => track.detach().forEach(element => element.remove()));
       room.on(RoomEvent.ActiveSpeakersChanged, speakers => {
         const activeIds = new Set(speakers.map(participant => String(participant.identity)));
-        const localId = String(tg?.initDataUnsafe?.user?.id || '');
+        const localId = String(telegramLaunchUser?.id || '');
         userAvatar.classList.toggle('speaking', !isMuted && activeIds.has(localId));
         for (const [identity, item] of remoteNodes) {
           item.card.querySelector('.avatar')?.classList.toggle('speaking', activeIds.has(identity));
@@ -1045,14 +1069,8 @@
     async function connectToRoom() {
       if (isConnecting || liveRoom || isLeaving) return;
       isConnecting = true;
-      const initData = tg?.initData || '';
-      const launchParams = new URLSearchParams(window.location.search);
-      const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-      const startParam = tg?.initDataUnsafe?.start_param
-        || launchParams.get('tgWebAppStartParam')
-        || launchParams.get('startapp')
-        || hashParams.get('tgWebAppStartParam')
-        || hashParams.get('startapp');
+      const initData = telegramInitData;
+      const startParam = getTelegramStartParam();
       const match = typeof startParam === 'string' ? startParam.match(/^vr_([a-f0-9]{32})$/) : null;
       if (!initData || !match) {
         isConnecting = false;
