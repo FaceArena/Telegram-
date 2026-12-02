@@ -44,7 +44,7 @@ export async function createParticipantToken(
     sub: identity,
     name: displayName.slice(0, 80),
     nbf: now - 5,
-    exp: now + 12 * 60 * 60,
+    exp: now + 10 * 60,
     video: {
       roomJoin: true,
       room: roomName,
@@ -79,7 +79,7 @@ export async function createRoomOnLiveKit(
     },
     body: JSON.stringify({
       name: roomName,
-      emptyTimeout: 120,
+      emptyTimeout: 900,
       maxParticipants: 4,
     }),
   });
@@ -87,5 +87,46 @@ export async function createRoomOnLiveKit(
   if (!response.ok && response.status !== 409) {
     const detail = await response.text();
     throw new Error("LiveKit room creation failed: " + response.status + " " + detail.slice(0, 300));
+  }
+}
+
+
+export async function removeParticipantFromLiveKit(
+  livekitUrl: string,
+  apiKey: string,
+  apiSecret: string,
+  roomName: string,
+  identity: string,
+): Promise<void> {
+  const host = livekitUrl.replace(/^wss:/i, "https:").replace(/^ws:/i, "http:").replace(/\/+$/, "");
+  const now = Math.floor(Date.now() / 1000);
+  const token = await createLiveKitJwt(apiKey, apiSecret, {
+    iss: apiKey,
+    sub: "telegram-voice-rooms-admin",
+    nbf: now - 5,
+    exp: now + 60,
+    video: {
+      roomAdmin: true,
+      room: roomName,
+    },
+  });
+
+  const response = await fetch(host + "/twirp/livekit.RoomService/RemoveParticipant", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + token,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      room: roomName,
+      identity,
+      revokeTokenTs: String(now),
+    }),
+  });
+
+  if (!response.ok) {
+    const detail = await response.text();
+    if (/participant does not exist/i.test(detail)) return;
+    throw new Error("LiveKit participant revocation failed: " + response.status + " " + detail.slice(0, 300));
   }
 }
