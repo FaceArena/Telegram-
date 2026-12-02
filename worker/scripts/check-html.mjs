@@ -50,6 +50,10 @@ for (const marker of [
   "setScreenShareEnabled(nextState",
   "room-menu-card::before",
   "cubic-bezier(.16,1,.3,1)",
+  "track.attach(screenShareVideo)",
+  "item.card.insertBefore(screenShareViewer, item.videoWrap)",
+  "screen-share-focus",
+  "audio: false, contentHint: 'detail'",
 ]) {
   if (!html.includes(marker)) throw new Error(`Missing screen-share / liquid-glass behavior: ${marker}`);
 }
