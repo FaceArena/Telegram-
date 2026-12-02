@@ -39,12 +39,14 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
   constructor(ctx: DurableObjectState, env: RoomEnv) {
     super(ctx, env);
     this.roomEnv = env;
-    this.ctx.storage.sql.exec(
-      "CREATE TABLE IF NOT EXISTS room (room_id TEXT PRIMARY KEY, group_id TEXT NOT NULL, creator_id TEXT NOT NULL, creator_name TEXT NOT NULL, created_at INTEGER NOT NULL, status TEXT NOT NULL, livekit_room_name TEXT NOT NULL, telegram_message_id INTEGER)",
-    );
-    this.ctx.storage.sql.exec(
-      "CREATE TABLE IF NOT EXISTS participants (user_id TEXT PRIMARY KEY, display_name TEXT NOT NULL, username TEXT, joined_at INTEGER NOT NULL, last_seen INTEGER NOT NULL)",
-    );
+    ctx.blockConcurrencyWhile(async () => {
+      this.ctx.storage.sql.exec(
+        "CREATE TABLE IF NOT EXISTS room (room_id TEXT PRIMARY KEY, group_id TEXT NOT NULL, creator_id TEXT NOT NULL, creator_name TEXT NOT NULL, created_at INTEGER NOT NULL, status TEXT NOT NULL, livekit_room_name TEXT NOT NULL, telegram_message_id INTEGER)",
+      );
+      this.ctx.storage.sql.exec(
+        "CREATE TABLE IF NOT EXISTS participants (user_id TEXT PRIMARY KEY, display_name TEXT NOT NULL, username TEXT, joined_at INTEGER NOT NULL, last_seen INTEGER NOT NULL)",
+      );
+    });
   }
 
   async createRoom(input: {
