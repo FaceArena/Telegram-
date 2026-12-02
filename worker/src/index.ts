@@ -30,6 +30,25 @@ function json(data: unknown, status = 200): Response {
   });
 }
 
+function corsHeaders(request: Request, env: Env): Headers {
+  const headers = new Headers({
+    "Cache-Control": "no-store",
+    "Vary": "Origin",
+  });
+  const origin = request.headers.get("Origin");
+  if (origin && env.APP_ORIGIN && origin === env.APP_ORIGIN) {
+    headers.set("Access-Control-Allow-Origin", origin);
+    headers.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    headers.set("Access-Control-Allow-Headers", "Content-Type, X-Telegram-Init-Data");
+    headers.set("Access-Control-Max-Age", "86400");
+  }
+  return headers;
+}
+
+function apiJson(request: Request, env: Env, data: unknown, status = 200): Response {
+  return Response.json(data, { status, headers: corsHeaders(request, env) });
+}
+
 function safeEqual(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
   let diff = 0;
@@ -105,7 +124,7 @@ async function handleTelegramWebhook(request: Request, env: Env): Promise<Respon
     launchUrl.searchParams.set("startapp", "vr_" + roomId);
     const sent = await telegramApi(env, "sendMessage", {
       chat_id: message.chat.id,
-      text: "Голосовая комната создана\\nСоздатель: " + name + "\\nУчастников: 0/4",
+      text: "Голосовая комната создана\nСоздатель: " + name + "\nУчастников: 0/4",
       reply_to_message_id: message.message_id,
       reply_markup: {
         inline_keyboard: [[{ text: "Перейти в комнату", url: launchUrl.toString() }]],
@@ -125,7 +144,7 @@ async function updateGroupCard(env: Env, snapshot: Awaited<ReturnType<RoomCoordi
   const closed = snapshot.room.status === "closed";
   const text = closed
     ? "Голосовая комната завершена"
-    : "Голосовая комната\\nСоздатель: " + snapshot.room.creatorName + "\\nУчастников: " + snapshot.participants.length + "/4";
+    : "Голосовая комната\nСоздатель: " + snapshot.room.creatorName + "\nУчастников: " + snapshot.participants.length + "/4";
   await telegramApi(env, "editMessageText", {
     chat_id: snapshot.room.groupId,
     message_id: snapshot.room.telegramMessageId,
@@ -143,7 +162,7 @@ async function handleRoomRequest(request: Request, env: Env, roomId: string, act
   try {
     auth = await authenticate(request, env);
   } catch (error) {
-    return json({ error: error instanceof Error ? error.message : "Unauthorized" }, 401);
+    return apiJson(request, env, { error: error instanceof Error ? error.message : "Unauthorized" }, 401);
   }
 
   let stub: DurableObjectStub<RoomCoordinator>;
@@ -152,16 +171,18 @@ async function handleRoomRequest(request: Request, env: Env, roomId: string, act
     stub = roomStub(env, roomId);
     snapshot = await stub.getSnapshot();
   } catch {
-    return json({ error: "Room not found" }, 404);
+    return apiJson(request, env, { error: "Room not found" }, 404);
   }
 
-  if (auth.startParam !== "vr_" + roomId) return json({ error: "Open this room using its button in the Telegram group" }, 403);
+  if (auth.startParam !== "vr_" + roomId) return apiJson(request, env, { error: "Open this room using its button in the Telegram group" }, 403);
 
-  try {
-    await requireGroupMember(env, snapshot.room.groupId, auth.user.id);
-  } catch (error) {
-    const status = error instanceof Error && error.message === "NOT_GROUP_MEMBER" ? 403 : 502;
-    return json({ error: status === 403 ? "You are not a member of the group that created this room" : "Could not verify group membership" }, status);
+  if (action === "join") {
+    try {
+      await requireGroupMember(env, snapshot.room.groupId, auth.user.id);
+    } catch (error) {
+      const status = error instanceof Error && error.message === "NOT_GROUP_MEMBER" ? 403 : 502;
+      return apiJson(request, env, { error: status === 403 ? "You are not a member of the group that created this room" : "Could not verify group membership" }, status);
+    }
   }
 
   const userId = String(auth.user.id);
@@ -170,6 +191,7 @@ async function handleRoomRequest(request: Request, env: Env, roomId: string, act
   try {
     if (action === "join") {
       snapshot = await stub.join({ userId, displayName: name, username: auth.user.username });
+      await updateGroupCard(env, snapshot);
       const token = await createParticipantToken(
         env.LIVEKIT_API_KEY,
         env.LIVEKIT_API_SECRET,
@@ -177,7 +199,7 @@ async function handleRoomRequest(request: Request, env: Env, roomId: string, act
         userId,
         name,
       );
-      return json({
+      return apiJson(request, env, {
         token,
         serverUrl: env.LIVEKIT_URL,
         roomId,
@@ -189,22 +211,22 @@ async function handleRoomRequest(request: Request, env: Env, roomId: string, act
 
     if (action === "heartbeat") {
       snapshot = await stub.heartbeat(userId);
-      return json({ ok: true, participants: snapshot.participants });
+      return apiJson(request, env, { ok: true, participants: snapshot.participants });
     }
 
     if (action === "leave") {
       const result = await stub.leave(userId);
       await updateGroupCard(env, result.snapshot);
-      return json({ ok: true, closed: result.closed, participants: result.snapshot.participants });
+      return apiJson(request, env, { ok: true, closed: result.closed, participants: result.snapshot.participants });
     }
 
     return json({ error: "Not found" }, 404);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Request failed";
-    if (message === "ROOM_FULL") return json({ error: "ROOM_FULL", message: "В комнате уже 4 участника" }, 409);
-    if (message === "ROOM_CLOSED") return json({ error: "ROOM_CLOSED", message: "Комната уже закрыта" }, 410);
-    if (message === "NOT_IN_ROOM") return json({ error: "NOT_IN_ROOM" }, 409);
-    return json({ error: message }, 500);
+    if (message === "ROOM_FULL") return apiJson(request, env, { error: "ROOM_FULL", message: "В комнате уже 4 участника" }, 409);
+    if (message === "ROOM_CLOSED") return apiJson(request, env, { error: "ROOM_CLOSED", message: "Комната уже закрыта" }, 410);
+    if (message === "NOT_IN_ROOM") return apiJson(request, env, { error: "NOT_IN_ROOM" }, 409);
+    return apiJson(request, env, { error: message }, 500);
   }
 }
 
@@ -213,6 +235,11 @@ export { RoomCoordinator };
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    if (request.method === "OPTIONS") {
+      const origin = request.headers.get("Origin");
+      if (origin && origin !== env.APP_ORIGIN) return json({ error: "Origin not allowed" }, 403);
+      return new Response(null, { status: 204, headers: corsHeaders(request, env) });
+    }
     if (request.method === "POST" && url.pathname === "/telegram/webhook") {
       return handleTelegramWebhook(request, env);
     }
