@@ -271,6 +271,7 @@ async function handleRoomRequest(request: Request, env: Env, roomId: string, act
   } catch (error) {
     const message = error instanceof Error ? error.message : "Request failed";
     if (message === "ROOM_FULL") return apiJson(request, env, { error: "ROOM_FULL", message: "В комнате уже 4 участника" }, 409);
+    if (message === "PARTICIPANT_CLEANUP") return apiJson(request, env, { error: "PARTICIPANT_CLEANUP", message: "Участник ещё отключается, попробуйте войти через несколько секунд" }, 409);
     if (message === "ROOM_CLOSED") return apiJson(request, env, { error: "ROOM_CLOSED", message: "Комната уже закрыта" }, 410);
     if (message === "NOT_IN_ROOM") return apiJson(request, env, { error: "NOT_IN_ROOM" }, 409);
     return apiJson(request, env, { error: message }, 500);
