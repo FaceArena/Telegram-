@@ -480,6 +480,42 @@
     .profile-username { margin-top: 5px; color: var(--text-secondary); font-size: 14px; }
     .profile-open { width: 100%; margin-top: 22px; padding: 13px 16px; border: 0; border-radius: 14px; background: var(--accent-blue); color: #fff; font-size: 15px; font-weight: 600; }
 
+    .audio-settings-sheet {
+      position: fixed; inset: 0; z-index: 110; display: flex; align-items: flex-end;
+      justify-content: center; padding: 16px; background: rgba(0,0,0,.58);
+      opacity: 0; pointer-events: none; transition: opacity .2s ease;
+    }
+    .audio-settings-sheet.show { opacity: 1; pointer-events: auto; }
+    .audio-settings-card {
+      width: 100%; max-width: 440px; padding: 20px; border: 1px solid rgba(255,255,255,.12);
+      border-radius: 24px; background: #202023; box-shadow: 0 18px 60px rgba(0,0,0,.5);
+      transform: translateY(18px); transition: transform .2s ease;
+    }
+    .audio-settings-sheet.show .audio-settings-card { transform: translateY(0); }
+    .audio-settings-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+    .audio-settings-title { font-size: 18px; font-weight: 650; }
+    .audio-settings-close {
+      width: 34px; height: 34px; border: 0; border-radius: 50%;
+      background: rgba(255,255,255,.1); color: #fff; font-size: 22px;
+    }
+    .audio-settings-label { display: block; margin: 14px 0 8px; color: #a1a1a8; font-size: 13px; }
+    .audio-settings-select {
+      width: 100%; min-height: 48px; padding: 0 14px; border: 1px solid rgba(255,255,255,.1);
+      border-radius: 13px; outline: none; background: #2c2c30; color: #fff; font: inherit;
+      color-scheme: dark;
+    }
+    .audio-settings-select:disabled { opacity: .55; }
+    .audio-settings-note { margin-top: 14px; color: #8e8e93; font-size: 12px; line-height: 1.45; }
+    .mic-loading-spinner {
+      position: absolute; z-index: 6; left: 42.275%; width: 15.166%; top: 13.603%; height: 58.824%;
+      border: 2px solid rgba(255,255,255,.22); border-top-color: #fff; border-right-color: #fff;
+      border-radius: 50%; opacity: 0; pointer-events: none;
+    }
+    .bar.is-connecting .mic-loading-spinner { opacity: 1; animation: spin .82s linear infinite; }
+    @media (prefers-reduced-motion: reduce) {
+      .bar.is-connecting .mic-loading-spinner { animation: none; }
+    }
+
     /* Toast */
     .toast {
       position: fixed;
@@ -588,6 +624,7 @@
         <div class="btn" style="--i:2;transform-origin:49.858% 43.015%" data-name="mic">
           <div class="float">
             <button class="hit" id="micBtn" style="left:39.526%;width:20.664%" aria-label="mic"></button>
+            <div class="mic-loading-spinner" id="micLoadingSpinner" aria-hidden="true"></div>
             <div class="halo"><div class="layer a"></div><div class="layer b"></div></div>
             <div class="layer circle" id="micCircle" style="clip-path:ellipse(7.867% 30.515% at 49.858% 43.015%);transform-origin:49.858% 43.015%"><div class="mic-disc"><svg viewBox="0 0 24 24"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z"/><path d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/></svg></div></div>
             <div class="ripple" id="micRipple" style="left:42.275%;width:15.166%;top:13.603%;height:58.824%"></div>
@@ -619,6 +656,23 @@
 
 
   <div class="toast" id="toast"></div>
+  <div class="audio-settings-sheet" id="audioSettingsSheet" role="dialog" aria-modal="true" aria-label="Настройки звука">
+    <div class="audio-settings-card">
+      <div class="audio-settings-head">
+        <div class="audio-settings-title">Звук и устройства</div>
+        <button class="audio-settings-close" id="audioSettingsClose" aria-label="Закрыть">×</button>
+      </div>
+      <label class="audio-settings-label" for="microphoneSelect">Микрофон</label>
+      <select class="audio-settings-select" id="microphoneSelect">
+        <option value="">Автоматически (системный микрофон)</option>
+      </select>
+      <label class="audio-settings-label" for="speakerSelect">Вывод звука</label>
+      <select class="audio-settings-select" id="speakerSelect">
+        <option value="">Автоматически (системный выход)</option>
+      </select>
+      <div class="audio-settings-note" id="audioDeviceNote">Список устройств обновляется при подключении и отключении наушников.</div>
+    </div>
+  </div>
   <div class="profile-sheet" id="profileSheet" role="dialog" aria-modal="true" aria-label="Профиль участника">
     <div class="profile-card">
       <button class="profile-close" id="profileClose" aria-label="Закрыть">×</button>
@@ -683,7 +737,10 @@
     // ====================== State ======================
     let isMuted = true;
     let isVideoOn = false;
-    let isSoundOn = true;
+    let selectedMicDeviceId = '';
+    let selectedSpeakerDeviceId = '';
+    let availableAudioInputs = [];
+    let availableAudioOutputs = [];
     let participantCount = 1;
     let liveRoom = null;
     let livekitModule = null;
@@ -1044,7 +1101,7 @@
         if (track.kind === Track.Kind.Audio) {
           element.className = 'remote-audio';
           element.autoplay = true;
-          element.muted = !isSoundOn;
+          element.muted = false;
           document.body.appendChild(element);
           element.play?.().catch(() => showToast('Нажмите на экран, чтобы включить звук'));
         } else if (track.kind === Track.Kind.Video) {
@@ -1098,6 +1155,7 @@
         showToast('Откройте комнату кнопкой из Telegram-группы', 3500);
         return;
       }
+      bar.classList.add('is-connecting');
       const hadSessionBeforeConnect = Boolean(roomSessionToken);
       let joinResponseStatus = 0;
       try {
@@ -1123,6 +1181,10 @@
         liveRoom = new Room({ adaptiveStream: true, dynacast: true });
         bindLiveKitEvents(liveRoom, RoomEvent, Track);
         await liveRoom.connect(payload.serverUrl, payload.token, { autoSubscribe: true });
+        if (selectedSpeakerDeviceId && supportsOutputSelection) {
+          try { await liveRoom.switchActiveDevice('audiooutput', selectedSpeakerDeviceId); }
+          catch (error) { showToast('Не удалось применить выбранный выход звука'); }
+        }
         reconnectAttempts = 0;
         participantCount = liveRoom.remoteParticipants.size + 1;
         updateParticipantCount();
@@ -1177,6 +1239,7 @@
         if (hadSessionBeforeConnect && (joinResponseStatus === 0 || joinResponseStatus === 200 || joinResponseStatus === 429 || joinResponseStatus >= 500)) scheduleRoomReconnect();
       } finally {
         isConnecting = false;
+        bar.classList.remove('is-connecting');
       }
     }
 
@@ -1186,7 +1249,10 @@
       try {
         document.querySelectorAll('audio.remote-audio').forEach(el => el.play?.().catch(() => {}));
         isMuted = !isMuted;
-        await liveRoom.localParticipant.setMicrophoneEnabled(!isMuted);
+        await liveRoom.localParticipant.setMicrophoneEnabled(
+          !isMuted,
+          !isMuted && selectedMicDeviceId ? { deviceId: selectedMicDeviceId } : undefined
+        );
         updateMicUI();
         sendRoomHeartbeat?.();
         showToast(isMuted ? 'Микрофон выключен' : 'Микрофон включён');
@@ -1215,23 +1281,130 @@
       }
     });
 
-    // ====================== Sound (output mute) ======================
-    function applySound() {
-      bar.classList.toggle('sound-off', !isSoundOn);
-      // every remote audio/video element on the page follows this switch
-      document.querySelectorAll('audio, video').forEach(el => {
-        if (el !== selfVideo) el.muted = !isSoundOn;
-      });
-      // Audio elements are unmuted here; the browser may require this user gesture to start playback.
+    // ====================== Audio devices ======================
+    const audioSettingsSheet = document.getElementById('audioSettingsSheet');
+    const microphoneSelect = document.getElementById('microphoneSelect');
+    const speakerSelect = document.getElementById('speakerSelect');
+    const audioDeviceNote = document.getElementById('audioDeviceNote');
+    const supportsOutputSelection = typeof HTMLMediaElement !== 'undefined'
+      && typeof HTMLMediaElement.prototype.setSinkId === 'function';
+
+    function closeAudioSettings() {
+      audioSettingsSheet.classList.remove('show');
     }
 
+    function fillDeviceSelect(select, devices, selectedId, defaultLabel, deviceLabel) {
+      const previous = selectedId;
+      select.replaceChildren(new Option(defaultLabel, ''));
+      devices.forEach((device, index) => {
+        const label = device.label || deviceLabel + ' ' + (index + 1);
+        select.add(new Option(label, device.deviceId));
+      });
+      select.value = previous && devices.some(device => device.deviceId === previous) ? previous : '';
+    }
+
+    async function refreshAudioDevices(requestMicPermission = false) {
+      if (!navigator.mediaDevices?.enumerateDevices) {
+        audioDeviceNote.textContent = 'Этот браузер не предоставляет список аудиоустройств.';
+        microphoneSelect.disabled = true;
+        speakerSelect.disabled = true;
+        return;
+      }
+
+      if (requestMicPermission && isMuted && navigator.mediaDevices.getUserMedia) {
+        try {
+          const permissionStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          permissionStream.getTracks().forEach(track => track.stop());
+        } catch (error) {
+          // Device enumeration still works where the browser exposes devices without permission.
+        }
+      }
+
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      availableAudioInputs = devices.filter(device => device.kind === 'audioinput');
+      availableAudioOutputs = devices.filter(device => device.kind === 'audiooutput');
+
+      if (selectedMicDeviceId && !availableAudioInputs.some(device => device.deviceId === selectedMicDeviceId)) {
+        selectedMicDeviceId = '';
+      }
+      if (selectedSpeakerDeviceId && !availableAudioOutputs.some(device => device.deviceId === selectedSpeakerDeviceId)) {
+        selectedSpeakerDeviceId = '';
+      }
+
+      fillDeviceSelect(microphoneSelect, availableAudioInputs, selectedMicDeviceId,
+        'Автоматически (системный микрофон)', 'Микрофон');
+      fillDeviceSelect(speakerSelect, availableAudioOutputs, selectedSpeakerDeviceId,
+        'Автоматически (системный выход)', 'Динамик');
+
+      speakerSelect.disabled = !supportsOutputSelection || availableAudioOutputs.length === 0;
+      if (!supportsOutputSelection) {
+        audioDeviceNote.textContent = 'Переключение динамика из Mini App не поддерживается этим браузером. На iPhone выберите динамик или наушники через Пункт управления → AirPlay / Аудиовыход.';
+      } else if (availableAudioOutputs.length === 0) {
+        audioDeviceNote.textContent = 'Браузер не показывает отдельные выходы. На iPhone маршрут звука выбирается системой: Пункт управления → AirPlay / Аудиовыход.';
+      } else {
+        audioDeviceNote.textContent = 'Выберите доступный микрофон или выход звука. При подключении или отключении гарнитуры список обновится автоматически.';
+      }
+      microphoneSelect.disabled = availableAudioInputs.length === 0;
+    }
+
+    async function openAudioSettings() {
+      haptic();
+      audioSettingsSheet.classList.add('show');
+      try {
+        await refreshAudioDevices(true);
+      } catch (error) {
+        audioDeviceNote.textContent = 'Не удалось получить список устройств. Проверьте разрешение на микрофон.';
+      }
+    }
+
+    document.getElementById('soundBtn').setAttribute('aria-label', 'Настройки звука и устройств');
     document.getElementById('soundBtn').addEventListener('click', () => {
-      haptic(); anim('sound', 'a-bob');
-      isSoundOn = !isSoundOn;
-      applySound();
-      if (isSoundOn) document.querySelectorAll('audio.remote-audio').forEach(el => el.play?.().catch(() => {}));
-      showToast(isSoundOn ? 'Звук включён' : 'Звук выключен');
+      anim('sound', 'a-bob');
+      openAudioSettings();
     });
+    document.getElementById('audioSettingsClose').addEventListener('click', closeAudioSettings);
+    audioSettingsSheet.addEventListener('click', event => {
+      if (event.target === audioSettingsSheet) closeAudioSettings();
+    });
+
+    microphoneSelect.addEventListener('change', async () => {
+      const nextDeviceId = microphoneSelect.value;
+      try {
+        if (liveRoom && !isMuted) {
+          if (nextDeviceId) await liveRoom.switchActiveDevice('audioinput', nextDeviceId);
+          else if (availableAudioInputs[0]) await liveRoom.switchActiveDevice('audioinput', availableAudioInputs[0].deviceId);
+        }
+        selectedMicDeviceId = nextDeviceId;
+        showToast('Микрофон изменён');
+      } catch (error) {
+        microphoneSelect.value = selectedMicDeviceId;
+        showToast('Не удалось переключить микрофон');
+      }
+    });
+
+    speakerSelect.addEventListener('change', async () => {
+      const nextDeviceId = speakerSelect.value;
+      try {
+        if (nextDeviceId && !supportsOutputSelection) throw new Error('Output selection is not supported');
+        if (liveRoom && nextDeviceId) await liveRoom.switchActiveDevice('audiooutput', nextDeviceId);
+        else if (liveRoom && !nextDeviceId && availableAudioOutputs[0]) {
+          await liveRoom.switchActiveDevice('audiooutput', availableAudioOutputs[0].deviceId);
+        }
+        selectedSpeakerDeviceId = nextDeviceId;
+        showToast(nextDeviceId ? 'Выход звука изменён' : 'Используется системный выход');
+      } catch (error) {
+        speakerSelect.value = selectedSpeakerDeviceId;
+        showToast('Не удалось переключить вывод. Используйте системный выбор аудиовыхода.');
+      }
+    });
+
+    if (navigator.mediaDevices?.addEventListener) {
+      navigator.mediaDevices.addEventListener('devicechange', () => {
+        if (audioSettingsSheet.classList.contains('show')) {
+          refreshAudioDevices(false).catch(() => {});
+        }
+      });
+    }
 
     // ====================== Invite / Link ======================
     async function copyInviteLink() {
@@ -1341,7 +1514,6 @@
     // ====================== Init ======================
     loadUser();
     updateMicUI();
-    applySound();
     updateParticipantCount();
     connectToRoom();
 
