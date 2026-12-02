@@ -44,7 +44,7 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
         "CREATE TABLE IF NOT EXISTS room (room_id TEXT PRIMARY KEY, group_id TEXT NOT NULL, creator_id TEXT NOT NULL, creator_name TEXT NOT NULL, created_at INTEGER NOT NULL, status TEXT NOT NULL, livekit_room_name TEXT NOT NULL, telegram_message_id INTEGER)",
       );
       this.ctx.storage.sql.exec(
-        "CREATE TABLE IF NOT EXISTS participants (user_id TEXT PRIMARY KEY, display_name TEXT NOT NULL, username TEXT, joined_at INTEGER NOT NULL, last_seen INTEGER NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS participants (user_id TEXT PRIMARY KEY, display_name TEXT NOT NULL, username TEXT, joined_at INTEGER NOT NULL, last_seen INTEGER NOT NULL, revoking INTEGER NOT NULL DEFAULT 0)",
       );
     });
   }
@@ -102,10 +102,12 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
     const now = Date.now();
     this.ctx.storage.sql.exec("DELETE FROM participants WHERE last_seen < ?", now - 120_000);
 
-    const existing = this.ctx.storage.sql.exec<{ userId: string }>(
-      "SELECT user_id AS userId FROM participants WHERE user_id = ?",
+    const existing = this.ctx.storage.sql.exec<{ userId: string; revoking: number }>(
+      "SELECT user_id AS userId, revoking FROM participants WHERE user_id = ?",
       input.userId,
     ).toArray();
+
+    if (existing.length && existing[0].revoking === 1) throw new Error("PARTICIPANT_CLEANUP");
 
     const count = this.ctx.storage.sql.exec<{ count: number }>(
       "SELECT COUNT(*) AS count FROM participants",
@@ -114,7 +116,7 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
     if (!existing.length && count >= 4) throw new Error("ROOM_FULL");
 
     this.ctx.storage.sql.exec(
-      "INSERT INTO participants (user_id, display_name, username, joined_at, last_seen) VALUES (?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET display_name = excluded.display_name, username = excluded.username, last_seen = excluded.last_seen",
+      "INSERT INTO participants (user_id, display_name, username, joined_at, last_seen, revoking) VALUES (?, ?, ?, ?, ?, 0) ON CONFLICT(user_id) DO UPDATE SET display_name = excluded.display_name, username = excluded.username, last_seen = excluded.last_seen",
       input.userId,
       input.displayName,
       input.username ?? null,
@@ -129,7 +131,7 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
     const now = Date.now();
     this.ctx.storage.sql.exec("DELETE FROM participants WHERE last_seen < ?", now - 120_000);
     const result = this.ctx.storage.sql.exec(
-      "UPDATE participants SET last_seen = ? WHERE user_id = ?",
+      "UPDATE participants SET last_seen = ? WHERE user_id = ? AND revoking = 0",
       now,
       userId,
     );
@@ -165,9 +167,12 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
     }
 
     const now = Date.now();
-    const stale = this.ctx.storage.sql.exec<{ userId: string; lastSeen: number }>(
-      "SELECT user_id AS userId, last_seen AS lastSeen FROM participants WHERE last_seen < ?",
+    this.ctx.storage.sql.exec(
+      "UPDATE participants SET revoking = 1 WHERE last_seen < ? AND revoking = 0",
       now - 120_000,
+    );
+    const stale = this.ctx.storage.sql.exec<{ userId: string; lastSeen: number }>(
+      "SELECT user_id AS userId, last_seen AS lastSeen FROM participants WHERE revoking = 1",
     ).toArray();
 
     let revocationFailed = false;
