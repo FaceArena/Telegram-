@@ -100,8 +100,6 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
     if (snapshot.room.status !== "active") throw new Error("ROOM_CLOSED");
 
     const now = Date.now();
-    this.ctx.storage.sql.exec("DELETE FROM participants WHERE last_seen < ?", now - 120_000);
-
     const existing = this.ctx.storage.sql.exec<{ userId: string; revoking: number }>(
       "SELECT user_id AS userId, revoking FROM participants WHERE user_id = ?",
       input.userId,
@@ -123,7 +121,10 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
       now,
       now,
     );
-    await this.ctx.storage.setAlarm(now + 120_000);
+    const pendingRevocations = this.ctx.storage.sql.exec<{ count: number }>(
+      "SELECT COUNT(*) AS count FROM participants WHERE revoking = 1",
+    ).one().count;
+    await this.ctx.storage.setAlarm(now + (pendingRevocations > 0 ? 30_000 : 120_000));
     return this.getSnapshot();
   }
 
@@ -136,12 +137,14 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
       userId,
     );
     if (result.rowsWritten === 0) throw new Error("NOT_IN_ROOM");
-    await this.ctx.storage.setAlarm(now + 120_000);
+    const pendingRevocations = this.ctx.storage.sql.exec<{ count: number }>(
+      "SELECT COUNT(*) AS count FROM participants WHERE revoking = 1",
+    ).one().count;
+    await this.ctx.storage.setAlarm(now + (pendingRevocations > 0 ? 30_000 : 120_000));
     return this.getSnapshot();
   }
 
   async leave(userId: string): Promise<{ closed: boolean; snapshot: RoomSnapshot }> {
-    this.ctx.storage.sql.exec("DELETE FROM participants WHERE last_seen < ?", Date.now() - 120_000);
     this.ctx.storage.sql.exec("DELETE FROM participants WHERE user_id = ?", userId);
     const count = this.ctx.storage.sql.exec<{ count: number }>(
       "SELECT COUNT(*) AS count FROM participants",
@@ -152,7 +155,10 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
       await this.ctx.storage.setAlarm(Date.now() + 24 * 60 * 60 * 1000);
       closed = true;
     } else {
-      await this.ctx.storage.setAlarm(Date.now() + 120_000);
+      const pendingRevocations = this.ctx.storage.sql.exec<{ count: number }>(
+        "SELECT COUNT(*) AS count FROM participants WHERE revoking = 1",
+      ).one().count;
+      await this.ctx.storage.setAlarm(Date.now() + (pendingRevocations > 0 ? 30_000 : 120_000));
     }
     return { closed, snapshot: await this.getSnapshot() };
   }
