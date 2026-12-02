@@ -665,13 +665,18 @@ var index_default = {
       return handleRoomRequest(request, env, match[1], match[2]);
     }
     if (request.method === "GET" && url.pathname === "/setup/webhook") {
+      const commands = await telegramApi(env, "setMyCommands", {
+        commands: [
+          { command: "create", description: "\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u0433\u043E\u043B\u043E\u0441\u043E\u0432\u0443\u044E \u043A\u043E\u043C\u043D\u0430\u0442\u0443" }
+        ]
+      });
       const webhookUrl = new URL("/telegram/webhook", request.url).toString();
-      const result = await telegramApi(env, "setWebhook", {
+      const webhook = await telegramApi(env, "setWebhook", {
         url: webhookUrl,
         secret_token: env.TELEGRAM_WEBHOOK_SECRET,
         allowed_updates: ["message"]
       });
-      return json({ ok: true, webhook: result });
+      return json({ ok: true, commands, webhook });
     }
     if (request.method === "GET" && url.pathname === "/health") {
       return json({ ok: true, service: "telegram-voice-rooms" });
