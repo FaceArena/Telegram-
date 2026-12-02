@@ -538,6 +538,22 @@
   <script>
     // ====================== Telegram WebApp ======================
     const tg = window.Telegram?.WebApp;
+    window.addEventListener('error', (event) => {
+      const message = event?.message || 'Ошибка запуска приложения';
+      const toast = document.getElementById('toast');
+      if (toast) {
+        toast.textContent = 'Ошибка приложения: ' + message;
+        toast.classList.add('show');
+      }
+    });
+    window.addEventListener('unhandledrejection', (event) => {
+      const message = event?.reason instanceof Error ? event.reason.message : 'Не удалось выполнить запрос';
+      const toast = document.getElementById('toast');
+      if (toast) {
+        toast.textContent = 'Ошибка приложения: ' + message;
+        toast.classList.add('show');
+      }
+    });
     if (tg) {
       tg.ready();
       tg.expand();
@@ -845,7 +861,13 @@
 
     async function connectToRoom() {
       const initData = tg?.initData || '';
-      const startParam = tg?.initDataUnsafe?.start_param;
+      const launchParams = new URLSearchParams(window.location.search);
+      const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+      const startParam = tg?.initDataUnsafe?.start_param
+        || launchParams.get('tgWebAppStartParam')
+        || launchParams.get('startapp')
+        || hashParams.get('tgWebAppStartParam')
+        || hashParams.get('startapp');
       const match = typeof startParam === 'string' ? startParam.match(/^vr_([a-f0-9]{32})$/) : null;
       if (!initData || !match) {
         showToast('Откройте комнату кнопкой из Telegram-группы', 3500);
