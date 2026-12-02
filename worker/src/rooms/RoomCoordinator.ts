@@ -198,12 +198,12 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
         );
         this.ctx.storage.sql.exec("DELETE FROM participants WHERE user_id = ?", participant.userId);
       } catch (error) {
-        revocationFailed = true;
-        const message = error instanceof Error ? error.message : "";
-        if (/room does not exist/i.test(message) && participant.lastSeen < now - 16 * 60_000) {
-          this.ctx.storage.sql.exec("DELETE FROM participants WHERE user_id = ?", participant.userId);
-        }
+        // A participant with an expired heartbeat is already considered gone.
+        // LiveKit may report that the participant/room is missing; never let
+        // that prevent the room record from being cleaned up.
+        console.error("LiveKit stale participant cleanup failed", participant.userId, error);
       }
+      this.ctx.storage.sql.exec("DELETE FROM participants WHERE user_id = ?", participant.userId);
     }
 
     const count = this.ctx.storage.sql.exec<{ count: number }>(
