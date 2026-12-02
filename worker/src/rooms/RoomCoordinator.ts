@@ -130,7 +130,6 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
 
   async heartbeat(userId: string): Promise<RoomSnapshot> {
     const now = Date.now();
-    this.ctx.storage.sql.exec("DELETE FROM participants WHERE last_seen < ?", now - 120_000);
     const result = this.ctx.storage.sql.exec(
       "UPDATE participants SET last_seen = ? WHERE user_id = ? AND revoking = 0",
       now,
