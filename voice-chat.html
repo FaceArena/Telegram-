@@ -386,6 +386,14 @@
     .video-preview.show { display: block; }
     .avatar.speaking { box-shadow: 0 0 0 3px #34c759; }
 
+    .remote-participants { display: grid; gap: 10px; margin-top: 12px; }
+    .remote-participant { display: flex; align-items: center; gap: 12px; min-height: 48px; }
+    .remote-participant .avatar { flex: 0 0 42px; width: 42px; height: 42px; }
+    .remote-participant .participant-name { color: var(--text-primary); }
+    .remote-video-wrap { width: 100%; }
+    .remote-video { display: block; width: 100%; max-height: 220px; object-fit: cover; border-radius: 14px; background: #111; margin-top: 8px; }
+    .remote-audio { position: fixed; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
     /* Toast */
     .toast {
       position: fixed;
@@ -458,6 +466,7 @@
         <video class="video-preview" id="selfVideo" autoplay muted playsinline></video>
 
         <div class="divider"></div>
+        <div class="remote-participants" id="remoteParticipants"></div>
 
         <div class="invite-row" id="inviteBtn">
           <svg class="invite-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -542,6 +551,12 @@
     let isVideoOn = false;
     let isSoundOn = true;
     let participantCount = 1;
+    let liveRoom = null;
+    let livekitModule = null;
+    let heartbeatTimer = null;
+    let isLeaving = false;
+    const apiBase = (document.querySelector('meta[name="voice-rooms-api"]')?.content || window.VOICE_ROOMS_API || window.location.origin).replace(/\/+$/, '');
+    const remoteNodes = new Map();
 
     // ====================== Helpers ======================
     function showToast(text, duration = 1800) {
@@ -613,122 +628,190 @@
       // document.getElementById('userAvatar').innerHTML = `<img src="${avatarUrl}" alt="">`;
     }
 
-    // ====================== Elements ======================
+    // ====================== LiveKit room connection ======================
     const bar = document.getElementById('bar');
     const userMuteIcon = document.getElementById('userMuteIcon');
     const userAvatar = document.getElementById('userAvatar');
     const selfVideo = document.getElementById('selfVideo');
+    const remoteParticipantsEl = document.getElementById('remoteParticipants');
 
-    let micStream = null, camStream = null;
-    let audioCtx = null, analyser = null, meterRaf = null;
-
-    
-    // button animations (pop / bob / nudge / shake + ripple)
-    function anim(name, cls) {
-      const c = document.getElementById(name + 'Circle');
-      if (c) {
-        c.classList.remove('a-pop', 'a-bob', 'a-nudge', 'a-shake');
-        void c.offsetWidth;
-        c.classList.add(cls);
-        setTimeout(() => c.classList.remove(cls), 600);
-      }
-      const r = document.getElementById(name + 'Ripple');
-      if (r) { r.classList.remove('go'); void r.offsetWidth; r.classList.add('go'); }
-    }
-
-    function haptic() {
-      try { tg?.HapticFeedback?.impactOccurred('light'); } catch (e) {}
-      try { navigator.vibrate && navigator.vibrate(10); } catch (e) {}
-    }
-
-    const MIC_PATHS = `
-      <path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z"/>
-      <path d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/>`;
+    const MIC_PATHS = '<path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z"/>' +
+      '<path d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/>';
 
     function updateMicUI() {
       bar.classList.toggle('mic-on', !isMuted);
       userMuteIcon.innerHTML = isMuted
-        ? `<svg viewBox="0 0 24 24" fill="#fff">${MIC_PATHS}<line x1="3" y1="3" x2="21" y2="21" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg>`
-        : `<svg viewBox="0 0 24 24" fill="#8e8e93">${MIC_PATHS}</svg>`;
-      if (isMuted) { userAvatar.classList.remove('speaking'); bar.style.setProperty('--lvl', 1); }
+        ? '<svg viewBox="0 0 24 24" fill="#fff">' + MIC_PATHS + '<line x1="3" y1="3" x2="21" y2="21" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg>'
+        : '<svg viewBox="0 0 24 24" fill="#8e8e93">' + MIC_PATHS + '</svg>';
+      if (isMuted) userAvatar.classList.remove('speaking');
     }
 
-    // ====================== Mic (real capture + level meter) ======================
-    function startMeter() {
-      try {
-        audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-        const src = audioCtx.createMediaStreamSource(micStream);
-        analyser = audioCtx.createAnalyser();
-        analyser.fftSize = 512;
-        src.connect(analyser);
-        const data = new Uint8Array(analyser.fftSize);
-        const tick = () => {
-          analyser.getByteTimeDomainData(data);
-          let sum = 0;
-          for (let i = 0; i < data.length; i++) { const v = (data[i] - 128) / 128; sum += v * v; }
-          const rms = Math.sqrt(sum / data.length);
-          userAvatar.classList.toggle('speaking', !isMuted && rms > 0.04);
-          bar.style.setProperty('--lvl', isMuted ? 1 : (1 + Math.min(rms * 2.2, 0.12)).toFixed(3));
-          meterRaf = requestAnimationFrame(tick);
-        };
-        tick();
-      } catch (e) { /* meter is optional */ }
-    }
-
-    async function ensureMic() {
-      if (micStream) return true;
-      try {
-        micStream = await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: true }
-        });
-        startMeter();
-        return true;
-      } catch (e) {
-        showToast('Нет доступа к микрофону');
-        return false;
-      }
-    }
-
-    document.getElementById('micBtn').addEventListener('click', async () => {
-      haptic(); anim('mic', 'a-pop');
-      if (isMuted) {
-        if (!(await ensureMic())) return;
-        micStream.getAudioTracks().forEach(t => t.enabled = true);
-        if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
-        isMuted = false;
-      } else {
-        micStream?.getAudioTracks().forEach(t => t.enabled = false);
-        isMuted = true;
-      }
-      updateMicUI();
-      showToast(isMuted ? 'Микрофон выключен' : 'Микрофон включён');
-    });
-
-    // ====================== Video (real camera preview) ======================
     function setVideoUI() {
       bar.classList.toggle('video-on', isVideoOn);
       selfVideo.classList.toggle('show', isVideoOn);
     }
 
+    function updateParticipantCount() {
+      const el = document.getElementById('participantCount');
+      const n = participantCount;
+      let word = 'участник';
+      if (n % 10 === 1 && n % 100 !== 11) word = 'участник';
+      else if ([2,3,4].includes(n % 10) && ![12,13,14].includes(n % 100)) word = 'участника';
+      else word = 'участников';
+      el.textContent = n + ' ' + word;
+    }
+
+    function renderRemoteParticipant(participant) {
+      const id = participant.identity;
+      if (remoteNodes.has(id)) return remoteNodes.get(id);
+      const row = document.createElement('div');
+      row.className = 'remote-participant';
+      row.dataset.participantId = id;
+
+      const avatar = document.createElement('div');
+      avatar.className = 'avatar';
+      avatar.textContent = getInitials(participant.name || 'Участник');
+
+      const info = document.createElement('div');
+      info.className = 'participant-info';
+      const name = document.createElement('div');
+      name.className = 'participant-name';
+      name.textContent = participant.name || 'Участник';
+      info.appendChild(name);
+
+      const videoWrap = document.createElement('div');
+      videoWrap.className = 'remote-video-wrap';
+      const card = document.createElement('div');
+      card.appendChild(row);
+      card.appendChild(videoWrap);
+      row.appendChild(avatar);
+      row.appendChild(info);
+      remoteParticipantsEl.appendChild(card);
+      remoteNodes.set(id, { card, videoWrap });
+      return { card, videoWrap };
+    }
+
+    function removeRemoteParticipant(identity) {
+      const item = remoteNodes.get(identity);
+      if (item) item.card.remove();
+      remoteNodes.delete(identity);
+      participantCount = liveRoom ? liveRoom.remoteParticipants.size + 1 : 1;
+      updateParticipantCount();
+    }
+
+    function bindLiveKitEvents(room, RoomEvent, Track) {
+      room.on(RoomEvent.ParticipantConnected, participant => {
+        renderRemoteParticipant(participant);
+        participantCount = room.remoteParticipants.size + 1;
+        updateParticipantCount();
+      });
+      room.on(RoomEvent.ParticipantDisconnected, participant => removeRemoteParticipant(participant.identity));
+      room.on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
+        const item = renderRemoteParticipant(participant);
+        const element = track.attach();
+        if (track.kind === Track.Kind.Audio) {
+          element.className = 'remote-audio';
+          element.autoplay = true;
+          element.muted = !isSoundOn;
+          document.body.appendChild(element);
+          element.play?.().catch(() => showToast('Нажмите на экран, чтобы включить звук'));
+        } else if (track.kind === Track.Kind.Video) {
+          element.className = 'remote-video';
+          element.autoplay = true;
+          element.playsInline = true;
+          element.muted = true;
+          item.videoWrap.appendChild(element);
+          element.play?.().catch(() => {});
+        }
+      });
+      room.on(RoomEvent.TrackUnsubscribed, track => track.detach().forEach(element => element.remove()));
+      room.on(RoomEvent.ActiveSpeakersChanged, speakers => {
+        const localId = String(tg?.initDataUnsafe?.user?.id || '');
+        userAvatar.classList.toggle('speaking', !isMuted && speakers.some(p => p.identity === localId));
+      });
+      room.on(RoomEvent.Disconnected, () => {
+        if (!isLeaving) showToast('Соединение с комнатой потеряно');
+      });
+    }
+
+    async function connectToRoom() {
+      const initData = tg?.initData;
+      const startParam = tg?.initDataUnsafe?.start_param;
+      const match = typeof startParam === 'string' ? startParam.match(/^vr_([a-f0-9]{32})$/) : null;
+      if (!initData || !match) {
+        showToast('Откройте комнату кнопкой из Telegram-группы', 3500);
+        return;
+      }
+      try {
+        const roomId = match[1];
+        const response = await fetch(apiBase + '/api/rooms/' + roomId + '/join', {
+          method: 'POST',
+          headers: { 'X-Telegram-Init-Data': initData }
+        });
+        const payload = await response.json();
+        if (!response.ok) {
+          if (payload.error === 'ROOM_FULL') throw new Error('В комнате уже 4 участника');
+          if (payload.error === 'ROOM_CLOSED') throw new Error('Комната уже закрыта');
+          throw new Error(payload.message || payload.error || 'Не удалось войти в комнату');
+        }
+        livekitModule = await import('https://cdn.jsdelivr.net/npm/livekit-client/dist/livekit-client.esm.mjs');
+        const { Room, RoomEvent, Track } = livekitModule;
+        liveRoom = new Room({ adaptiveStream: true, dynacast: true });
+        bindLiveKitEvents(liveRoom, RoomEvent, Track);
+        await liveRoom.connect(payload.serverUrl, payload.token, { autoSubscribe: true });
+        participantCount = liveRoom.remoteParticipants.size + 1;
+        updateParticipantCount();
+        liveRoom.remoteParticipants.forEach(renderRemoteParticipant);
+
+        heartbeatTimer = window.setInterval(async () => {
+          if (!liveRoom || isLeaving) return;
+          try {
+            const beat = await fetch(apiBase + '/api/rooms/' + roomId + '/heartbeat', {
+              method: 'POST',
+              headers: { 'X-Telegram-Init-Data': initData }
+            });
+            if (beat.status === 409 || beat.status === 410) {
+              showToast('Комната завершена');
+              await leaveRoom(false);
+            }
+          } catch (error) {}
+        }, 30000);
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : 'Не удалось подключиться', 3500);
+      }
+    }
+
+    document.getElementById('micBtn').addEventListener('click', async () => {
+      haptic(); anim('mic', 'a-pop');
+      if (!liveRoom) { showToast('Подключение к комнате ещё не готово'); return; }
+      try {
+        isMuted = !isMuted;
+        await liveRoom.localParticipant.setMicrophoneEnabled(!isMuted);
+        updateMicUI();
+        showToast(isMuted ? 'Микрофон выключен' : 'Микрофон включён');
+      } catch (error) {
+        isMuted = !isMuted;
+        updateMicUI();
+        showToast('Не удалось включить микрофон');
+      }
+    });
+
     document.getElementById('videoBtn').addEventListener('click', async () => {
       haptic(); anim('video', 'a-pop');
-      if (!isVideoOn) {
-        try {
-          camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
-          selfVideo.srcObject = camStream;
-          isVideoOn = true;
-        } catch (e) {
-          showToast('Нет доступа к камере');
-          return;
-        }
-      } else {
-        camStream?.getTracks().forEach(t => t.stop());
-        camStream = null;
-        selfVideo.srcObject = null;
-        isVideoOn = false;
+      if (!liveRoom) { showToast('Подключение к комнате ещё не готово'); return; }
+      try {
+        isVideoOn = !isVideoOn;
+        await liveRoom.localParticipant.setCameraEnabled(isVideoOn);
+        const publication = liveRoom.localParticipant.getTrackPublication(livekitModule.Track.Source.Camera);
+        if (isVideoOn && publication?.track) publication.track.attach(selfVideo);
+        if (!isVideoOn && publication?.track) publication.track.detach(selfVideo);
+        setVideoUI();
+        showToast(isVideoOn ? 'Камера включена' : 'Камера выключена');
+      } catch (error) {
+        isVideoOn = !isVideoOn;
+        setVideoUI();
+        showToast('Не удалось включить камеру');
       }
-      setVideoUI();
-      showToast(isVideoOn ? 'Камера включена' : 'Камера выключена');
     });
 
     // ====================== Sound (output mute) ======================
@@ -775,29 +858,52 @@
     document.getElementById('linkBtn').addEventListener('click', () => { haptic(); anim('link', 'a-nudge'); copyInviteLink(); });
 
     // ====================== Leave ======================
-    function stopAll() {
-      micStream?.getTracks().forEach(t => t.stop()); micStream = null;
-      camStream?.getTracks().forEach(t => t.stop()); camStream = null;
-      selfVideo.srcObject = null;
-      if (meterRaf) cancelAnimationFrame(meterRaf);
-      try { audioCtx?.close(); } catch (e) {}
-      audioCtx = null; analyser = null;
-      isMuted = true; isVideoOn = false; isSoundOn = true;
-      updateMicUI(); setVideoUI(); applySound();
+    async function leaveRoom(closeMiniApp = true) {
+      if (isLeaving) return;
+      isLeaving = true;
+      if (heartbeatTimer) window.clearInterval(heartbeatTimer);
+      const initData = tg?.initData;
+      const startParam = tg?.initDataUnsafe?.start_param;
+      const match = typeof startParam === 'string' ? startParam.match(/^vr_([a-f0-9]{32})$/) : null;
+      if (liveRoom) {
+        try {
+          if (initData && match) {
+            await fetch(apiBase + '/api/rooms/' + match[1] + '/leave', {
+              method: 'POST',
+              headers: { 'X-Telegram-Init-Data': initData },
+              keepalive: true
+            });
+          }
+        } catch (error) {}
+        try { await liveRoom.disconnect(); } catch (error) {}
+      }
+      isMuted = true;
+      isVideoOn = false;
+      setVideoUI();
+      updateMicUI();
+      if (closeMiniApp && tg) tg.close();
+      else if (closeMiniApp && window.history.length > 1) window.history.back();
     }
 
     document.getElementById('leaveBtn').addEventListener('click', () => {
       haptic(); anim('leave', 'a-shake');
       showToast('Выход...');
-      stopAll();
-      setTimeout(() => {
-        if (tg) tg.close();
-        else if (window.history.length > 1) window.history.back();
-        else showToast('Вы вышли из чата');
-      }, 400);
+      leaveRoom(true);
     });
 
-    window.addEventListener('pagehide', stopAll);
+    window.addEventListener('pagehide', () => {
+      if (!liveRoom || !tg?.initData) return;
+      const startParam = tg?.initDataUnsafe?.start_param;
+      const match = typeof startParam === 'string' ? startParam.match(/^vr_([a-f0-9]{32})$/) : null;
+      if (match) {
+        fetch(apiBase + '/api/rooms/' + match[1] + '/leave', {
+          method: 'POST',
+          headers: { 'X-Telegram-Init-Data': tg.initData },
+          keepalive: true
+        }).catch(() => {});
+      }
+      try { liveRoom.disconnect(); } catch (error) {}
+    });
 
     // ====================== Menu / Expand (optional) ======================
     document.getElementById('menuBtn').addEventListener('click', () => {
@@ -814,6 +920,7 @@
     updateMicUI();
     applySound();
     updateParticipantCount();
+    connectToRoom();
 
     // Optional: listen for theme changes
     if (tg) {
