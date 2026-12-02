@@ -51,6 +51,9 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
       );
       try { this.ctx.storage.sql.exec("ALTER TABLE participants ADD COLUMN photo_url TEXT"); } catch { /* Column already exists */ }
       try { this.ctx.storage.sql.exec("ALTER TABLE participants ADD COLUMN mic_enabled INTEGER NOT NULL DEFAULT 0"); } catch { /* Column already exists */ }
+      this.ctx.storage.sql.exec(
+        "CREATE TABLE IF NOT EXISTS banned_participants (user_id TEXT PRIMARY KEY, banned_at INTEGER NOT NULL)",
+      );
     });
   }
 
@@ -103,6 +106,12 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
     const snapshot = this.getSnapshot();
     if (snapshot.room.status !== "active") throw new Error("ROOM_CLOSED");
 
+    const banned = this.ctx.storage.sql.exec<{ userId: string }>(
+      "SELECT user_id AS userId FROM banned_participants WHERE user_id = ?",
+      input.userId,
+    ).toArray();
+    if (banned.length) throw new Error("ROOM_BANNED");
+
     const now = Date.now();
     const existing = this.ctx.storage.sql.exec<{ userId: string; revoking: number }>(
       "SELECT user_id AS userId, revoking FROM participants WHERE user_id = ?",
@@ -134,6 +143,11 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
   }
 
   async heartbeat(userId: string, micEnabled: boolean): Promise<RoomSnapshot> {
+    const banned = this.ctx.storage.sql.exec<{ userId: string }>(
+      "SELECT user_id AS userId FROM banned_participants WHERE user_id = ?",
+      userId,
+    ).toArray();
+    if (banned.length) throw new Error("ROOM_BANNED");
     const now = Date.now();
     const result = this.ctx.storage.sql.exec(
       "UPDATE participants SET last_seen = ?, mic_enabled = ? WHERE user_id = ? AND revoking = 0",
@@ -147,6 +161,41 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
     ).one().count;
     await this.ctx.storage.setAlarm(now + (pendingRevocations > 0 ? 30_000 : 120_000));
     return this.getSnapshot();
+  }
+
+  async kick(actorId: string, targetUserId: string): Promise<{ closed: boolean; snapshot: RoomSnapshot }> {
+    const room = this.ctx.storage.sql.exec<{ creatorId: string; status: string }>(
+      "SELECT creator_id AS creatorId, status FROM room LIMIT 1",
+    ).toArray()[0];
+    if (!room || room.status !== "active") throw new Error("ROOM_CLOSED");
+    if (actorId !== room.creatorId || targetUserId === room.creatorId) throw new Error("FORBIDDEN");
+    const actor = this.ctx.storage.sql.exec<{ userId: string }>(
+      "SELECT user_id AS userId FROM participants WHERE user_id = ? AND revoking = 0",
+      actorId,
+    ).toArray();
+    if (!actor.length) throw new Error("NOT_IN_ROOM");
+
+    this.ctx.storage.sql.exec(
+      "INSERT INTO banned_participants (user_id, banned_at) VALUES (?, ?) ON CONFLICT(user_id) DO NOTHING",
+      targetUserId,
+      Date.now(),
+    );
+    this.ctx.storage.sql.exec("DELETE FROM participants WHERE user_id = ?", targetUserId);
+    const count = this.ctx.storage.sql.exec<{ count: number }>(
+      "SELECT COUNT(*) AS count FROM participants",
+    ).one().count;
+    let closed = false;
+    if (count === 0) {
+      this.ctx.storage.sql.exec("UPDATE room SET status = 'closed'");
+      await this.ctx.storage.setAlarm(Date.now() + 24 * 60 * 60 * 1000);
+      closed = true;
+    } else {
+      const pendingRevocations = this.ctx.storage.sql.exec<{ count: number }>(
+        "SELECT COUNT(*) AS count FROM participants WHERE revoking = 1",
+      ).one().count;
+      await this.ctx.storage.setAlarm(Date.now() + (pendingRevocations > 0 ? 30_000 : 120_000));
+    }
+    return { closed, snapshot: this.getSnapshot() };
   }
 
   async leave(userId: string): Promise<{ closed: boolean; snapshot: RoomSnapshot }> {

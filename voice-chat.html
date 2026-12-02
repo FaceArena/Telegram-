@@ -129,6 +129,9 @@
     }
 
     .avatar {
+      position: relative;
+      isolation: isolate;
+      overflow: visible;
       width: 42px;
       height: 42px;
       border-radius: 50%;
@@ -146,6 +149,7 @@
     .avatar img {
       width: 100%;
       height: 100%;
+      border-radius: 50%;
       object-fit: cover;
     }
 
@@ -385,24 +389,56 @@
       transform: scaleX(-1);
     }
     .video-preview.show { display: block; }
-    .avatar.speaking {
-      animation: speakerPulse 1.15s ease-in-out infinite;
-      box-shadow: 0 0 0 2px #3390ec, 0 0 0 5px rgba(51,144,236,.24), 0 0 18px rgba(51,144,236,.48);
+    .avatar::after {
+      content: "";
+      position: absolute;
+      inset: -4px;
+      z-index: 2;
+      border: 2px solid rgba(51,144,236,.9);
+      border-radius: 50%;
+      box-shadow: 0 0 0 3px rgba(51,144,236,.18), 0 0 16px rgba(51,144,236,.35);
+      opacity: 0;
+      transform: scale(.94);
+      pointer-events: none;
+      transition: opacity .32s ease, transform .32s cubic-bezier(.2,.75,.25,1), box-shadow .32s ease;
+    }
+    .avatar.speaking::after {
+      opacity: 1;
+      transform: scale(1);
+      animation: speakerPulse 1.25s ease-in-out infinite;
     }
     @keyframes speakerPulse {
-      0%, 100% {
-        box-shadow: 0 0 0 2px #3390ec, 0 0 0 5px rgba(51,144,236,.20), 0 0 12px rgba(51,144,236,.34);
-      }
-      50% {
-        box-shadow: 0 0 0 3px #55aaff, 0 0 0 8px rgba(51,144,236,.12), 0 0 22px rgba(51,144,236,.62);
-      }
+      0%, 100% { box-shadow: 0 0 0 3px rgba(51,144,236,.18), 0 0 14px rgba(51,144,236,.34); }
+      50% { box-shadow: 0 0 0 7px rgba(51,144,236,.10), 0 0 22px rgba(51,144,236,.58); }
     }
     @media (prefers-reduced-motion: reduce) {
-      .avatar.speaking { animation: none; }
+      .avatar::after { transition: opacity .32s ease; }
+      .avatar.speaking::after { animation: none; }
     }
 
     .remote-participants { display: grid; gap: 10px; margin-top: 12px; }
     .remote-participant { display: flex; align-items: center; gap: 12px; min-height: 48px; }
+    .kick-participant {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      flex: 0 0 30px;
+      width: 30px;
+      height: 30px;
+      border: 0;
+      border-radius: 50%;
+      background: rgba(255,59,48,.14);
+      color: var(--danger);
+      font-size: 25px;
+      font-weight: 400;
+      line-height: 1;
+      cursor: pointer;
+      opacity: 0;
+      transform: scale(.82);
+      transition: opacity .18s ease, transform .18s ease, background .18s ease;
+    }
+    body.kick-mode .kick-participant { display: inline-flex; opacity: 1; transform: scale(1); }
+    .kick-participant:active { background: rgba(255,59,48,.28); transform: scale(.92); }
     .remote-participant .avatar { flex: 0 0 42px; width: 42px; height: 42px; }
     .remote-participant .participant-name { color: var(--text-primary); }
     .remote-video-wrap { width: 100%; }
@@ -613,6 +649,8 @@
     let isLeaving = false;
     let isConnecting = false;
     let sendRoomHeartbeat = null;
+    let canManageRoom = false;
+    let kickMode = false;
     const apiBase = (document.querySelector('meta[name="voice-rooms-api"]')?.content || window.VOICE_ROOMS_API || window.location.origin).replace(/\/+$/, '');
     const remoteNodes = new Map();
     const participantProfiles = new Map();
@@ -896,6 +934,16 @@
       row.appendChild(avatar);
       row.appendChild(info);
       row.appendChild(micIcon);
+      const kickButton = document.createElement('button');
+      kickButton.type = 'button';
+      kickButton.className = 'kick-participant';
+      kickButton.setAttribute('aria-label', 'Выгнать участника');
+      kickButton.textContent = '−';
+      kickButton.addEventListener('click', event => {
+        event.stopPropagation();
+        kickParticipant(id, displayName);
+      });
+      row.appendChild(kickButton);
       remoteParticipantsEl.appendChild(card);
       remoteNodes.set(id, { card, videoWrap });
       if (profile) applyParticipantProfile(profile);
@@ -1019,10 +1067,12 @@
         const payload = await response.json();
         if (!response.ok) {
           if (payload.error === 'ROOM_FULL') throw new Error('В комнате уже 4 участника');
+          if (payload.error === 'ROOM_BANNED') throw new Error('Создатель удалил вас из этой комнаты. Повторный вход запрещён.');
           if (payload.error === 'ROOM_CLOSED') throw new Error('Комната уже закрыта');
           throw new Error(payload.message || payload.error || 'Не удалось войти в комнату');
         }
         roomSessionToken = payload.sessionToken;
+        canManageRoom = payload.canKick === true;
         syncParticipantProfiles(payload.participants);
         livekitModule = await import('https://cdn.jsdelivr.net/npm/livekit-client@2.20.1/dist/livekit-client.esm.mjs');
         const { Room, RoomEvent, Track } = livekitModule;
@@ -1052,7 +1102,9 @@
               const beatPayload = await beat.json().catch(() => ({}));
               const sessionIsInvalid = [401, 403, 404, 410].includes(beat.status) || beatPayload.error === 'NOT_IN_ROOM';
               if (sessionIsInvalid) {
-                showToast('Сессия комнаты завершена');
+                showToast(beatPayload.error === 'ROOM_BANNED'
+                  ? 'Вас удалили из этой комнаты. Повторный вход запрещён.'
+                  : 'Сессия комнаты завершена');
                 await leaveRoom(false);
               }
               // Transient 5xx/429 responses do not evict a participant.
@@ -1204,9 +1256,38 @@
     // navigation can trigger it while the user is still an active participant.
     // A real disconnect is reconciled by the server heartbeat timeout.
 
-    // ====================== Menu / Expand (optional) ======================
+    // ====================== Menu / Kick participants ======================
+    async function kickParticipant(targetUserId, displayName) {
+      if (!canManageRoom || !roomSessionToken || !activeRoomId) return;
+      if (!window.confirm('Выгнать ' + displayName + ' из этой комнаты? Он больше не сможет в неё войти.')) return;
+      try {
+        const response = await fetch(apiBase + '/api/rooms/' + activeRoomId + '/kick', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Room-Session': roomSessionToken },
+          body: JSON.stringify({ targetUserId })
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          if (payload.error === 'FORBIDDEN') throw new Error('Выгонять участников может только создатель комнаты');
+          if (payload.error === 'ROOM_CLOSED') throw new Error('Комната уже закрыта');
+          throw new Error(payload.message || 'Не удалось выгнать участника');
+        }
+        syncParticipantProfiles(payload.participants);
+        showToast('Участник удалён из комнаты');
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : 'Не удалось выгнать участника', 2600);
+      }
+    }
+
     document.getElementById('menuBtn').addEventListener('click', () => {
-      showToast('Меню (заглушка)');
+      if (!canManageRoom) {
+        showToast('Управлять участниками может только создатель комнаты');
+        return;
+      }
+      kickMode = !kickMode;
+      document.body.classList.toggle('kick-mode', kickMode);
+      showToast(kickMode ? 'Нажмите красный минус рядом с участником' : 'Режим управления выключен');
+      haptic();
     });
 
     document.getElementById('expandBtn').addEventListener('click', () => {

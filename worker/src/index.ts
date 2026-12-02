@@ -280,6 +280,7 @@ async function handleRoomRequest(request: Request, env: Env, roomId: string, act
           roomName: snapshot.room.livekitRoomName,
           participants: snapshot.participants,
           capacity: 4,
+          canKick: userId === snapshot.room.creatorId,
         });
       } catch (error) {
         if (joined) {
@@ -295,6 +296,32 @@ async function handleRoomRequest(request: Request, env: Env, roomId: string, act
         }
         throw error;
       }
+    }
+
+    if (action === "kick") {
+      const body = await request.json().catch(() => ({})) as { targetUserId?: unknown };
+      const targetUserId = typeof body.targetUserId === "string" ? body.targetUserId : "";
+      if (!/^\d{1,20}$/.test(targetUserId)) {
+        return apiJson(request, env, { error: "INVALID_TARGET" }, 400);
+      }
+      const result = await stub.kick(userId, targetUserId);
+      try {
+        await removeParticipantFromLiveKit(
+          env.LIVEKIT_URL,
+          env.LIVEKIT_API_KEY,
+          env.LIVEKIT_API_SECRET,
+          snapshot.room.livekitRoomName,
+          targetUserId,
+        );
+      } catch (error) {
+        console.error("LiveKit participant removal failed during kick", targetUserId, error);
+      }
+      await updateGroupCard(env, result.snapshot);
+      return apiJson(request, env, {
+        ok: true,
+        closed: result.closed,
+        participants: result.snapshot.participants,
+      });
     }
 
     if (action === "heartbeat") {
@@ -329,6 +356,8 @@ async function handleRoomRequest(request: Request, env: Env, roomId: string, act
     if (message === "PARTICIPANT_CLEANUP") return apiJson(request, env, { error: "PARTICIPANT_CLEANUP", message: "Участник ещё отключается, попробуйте войти через несколько секунд" }, 409);
     if (message === "ROOM_CLOSED") return apiJson(request, env, { error: "ROOM_CLOSED", message: "Комната уже закрыта" }, 410);
     if (message === "NOT_IN_ROOM") return apiJson(request, env, { error: "NOT_IN_ROOM" }, 409);
+    if (message === "ROOM_BANNED") return apiJson(request, env, { error: "ROOM_BANNED" }, 403);
+    if (message === "FORBIDDEN") return apiJson(request, env, { error: "FORBIDDEN" }, 403);
     return apiJson(request, env, { error: message }, 500);
   }
 }
@@ -346,7 +375,7 @@ export default {
     if (request.method === "POST" && url.pathname === "/telegram/webhook") {
       return handleTelegramWebhook(request, env);
     }
-    const match = url.pathname.match(/^\/api\/rooms\/([a-f0-9]{32})\/(join|heartbeat|leave)$/);
+    const match = url.pathname.match(/^\/api\/rooms\/([a-f0-9]{32})\/(join|heartbeat|leave|kick)$/);
     if (match && request.method === "POST") {
       return handleRoomRequest(request, env, match[1], match[2]);
     }
