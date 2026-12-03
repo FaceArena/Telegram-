@@ -28,7 +28,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 24
-      - run: npm ci --prefix worker
+      - run: npm install --prefix worker
       - run: npm run --prefix worker typecheck
       - run: npx --yes esbuild@0.25.0 worker/src/index.ts --bundle --format=esm --platform=node --alias:node:buffer=./worker/src/username/node-buffer-shim.ts --alias:node:crypto=./worker/src/username/node-crypto-shim.ts --alias:node:module=./worker/src/username/node-module-shim.ts --alias:node:zlib=./worker/src/username/node-zlib-shim.ts --external:cloudflare:workers --outfile=worker/dist/index.js
       - name: Commit compiled Worker bundle
