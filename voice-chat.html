@@ -1590,7 +1590,18 @@
       });
       room.on(RoomEvent.TrackUnsubscribed, (track, publication, participant) => {
         if (publication?.source === Track.Source.ScreenShare) clearScreenShareViewer(track, participant);
-        if (track.kind === Track.Kind.Audio) remoteAudioTracks.delete(track);
+        if (track.kind === Track.Kind.Audio) {
+          const playback = remoteAudioTracks.get(track);
+          if (playback) {
+            playback.source.disconnect();
+            playback.gain.disconnect();
+            playback.element.pause();
+            playback.element.srcObject = null;
+            playback.element.remove();
+            playback.destination.stream.getTracks().forEach(mediaTrack => mediaTrack.stop());
+            remoteAudioTracks.delete(track);
+          }
+        }
         track.detach().forEach(element => element.remove());
       });
       room.on(RoomEvent.LocalTrackPublished, (publication) => {
@@ -1671,9 +1682,9 @@
         roomSessionToken = payload.sessionToken;
         canManageRoom = payload.canKick === true;
         syncParticipantProfiles(payload.participants);
-        livekitModule = await import('https://cdn.jsdelivr.net/npm/livekit-client@2.20.2/dist/livekit-client.esm.mjs');
+        livekitModule = await import('https://cdn.jsdelivr.net/npm/livekit-client@2.20.1/dist/livekit-client.esm.mjs');
         const { Room, RoomEvent, Track } = livekitModule;
-        liveRoom = new Room({ adaptiveStream: true, dynacast: true, webAudioMix: true });
+        liveRoom = new Room({ adaptiveStream: true, dynacast: true });
         bindLiveKitEvents(liveRoom, RoomEvent, Track);
         await liveRoom.connect(payload.serverUrl, payload.token, { autoSubscribe: true });
         if (selectedSpeakerDeviceId && supportsOutputSelection) {
@@ -1802,7 +1813,8 @@
     const remoteVolume = document.getElementById('remoteVolume');
     const remoteVolumeValue = document.getElementById('remoteVolumeValue');
     let remotePlaybackVolume = 1;
-    const remoteAudioTracks = new Set();
+    const remoteAudioTracks = new Map();
+    let remoteAudioContext = null;
     const supportsOutputSelection = typeof HTMLMediaElement !== 'undefined'
       && typeof HTMLMediaElement.prototype.setSinkId === 'function';
 
@@ -1911,7 +1923,13 @@
     remoteVolume.addEventListener('input', () => {
       remotePlaybackVolume = Math.max(0, Math.min(1, Number(remoteVolume.value) / 100));
       remoteVolumeValue.textContent = remoteVolume.value + '%';
-      remoteAudioTracks.forEach(track => track.setVolume(remotePlaybackVolume));
+      remoteAudioTracks.forEach(playback => {
+        playback.gain.gain.setTargetAtTime(
+          remotePlaybackVolume,
+          remoteAudioContext.currentTime,
+          0.025
+        );
+      });
     });
 
     async function selectAudioDevice(kind, nextDeviceId) {
@@ -1931,11 +1949,8 @@
             showToast('Выберите выход звука в Пункте управления iPhone');
             return;
           }
-          if (liveRoom) {
-            await liveRoom.switchActiveDevice('audiooutput', nextDeviceId || '');
-          } else {
-            selectedSpeakerDeviceId = nextDeviceId;
-          }
+          const audioElements = [...remoteAudioTracks.values()].map(playback => playback.element);
+          await Promise.all(audioElements.map(element => element.setSinkId(nextDeviceId || '')));
         }
         if (isMic) selectedMicDeviceId = nextDeviceId;
         else selectedSpeakerDeviceId = nextDeviceId;
