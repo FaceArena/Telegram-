@@ -920,17 +920,22 @@
     .room-menu-icon { width: 22px !important; height: 22px !important; flex-basis: 22px !important; }
     .room-menu-icon svg { width: 20px !important; height: 20px !important; }
     .room-menu-separator { margin: 3px 12px !important; }
-    .participant-volume-sheet{position:fixed;inset:0;z-index:130;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(0,0,0,.45);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);opacity:0;visibility:hidden;transition:opacity .16s ease,visibility .16s ease}
+    .participant-volume-sheet{position:fixed;inset:0;z-index:130;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(0,0,0,.38);backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px);opacity:0;visibility:hidden;transition:opacity .2s ease,visibility .2s ease}
     .participant-volume-sheet.show{opacity:1;visibility:visible}
-    .participant-volume-card{width:min(320px,100%);padding:16px;border-radius:16px;background:#252525;border:1px solid rgba(255,255,255,.1);box-shadow:0 18px 48px rgba(0,0,0,.45)}
-    .participant-volume-head{display:flex;align-items:center;justify-content:space-between;font-size:16px;font-weight:600}
+    .participant-volume-card{width:min(320px,100%);padding:17px;border-radius:20px;background:linear-gradient(155deg,rgba(57,60,67,.98),rgba(29,30,34,.98));border:1px solid rgba(255,255,255,.13);box-shadow:0 20px 58px rgba(0,0,0,.48),inset 0 1px 0 rgba(255,255,255,.09);transform:translateY(10px) scale(.96);opacity:.7;transition:transform .24s cubic-bezier(.2,.8,.2,1),opacity .2s ease}
+    .participant-volume-sheet.show .participant-volume-card{transform:translateY(0) scale(1);opacity:1}
+    .participant-volume-head{display:flex;align-items:center;justify-content:space-between;font-size:15px;font-weight:650;letter-spacing:-.2px}
     .participant-volume-close{width:30px;height:30px;border:0;border-radius:50%;background:rgba(255,255,255,.1);color:#ddd;font-size:22px}
-    .participant-volume-person{display:flex;align-items:center;gap:10px;margin:18px 0 14px}
+    .participant-volume-person{display:flex;align-items:center;gap:10px;margin:17px 0 15px}
     .participant-volume-avatar{width:40px;height:40px;flex:0 0 40px;border-radius:50%;display:grid;place-items:center;overflow:hidden;background:#3390ec;font-weight:600}
     .participant-volume-avatar img{width:100%;height:100%;object-fit:cover}
     .participant-volume-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
-    .participant-volume-value{font-size:13px;color:#aaa;font-variant-numeric:tabular-nums}
-    .participant-volume-slider{display:block;width:100%;margin:0;accent-color:#3390ec;touch-action:pan-y}
+    .participant-volume-value{font-size:13px;color:#c4c7ce;font-variant-numeric:tabular-nums;min-width:38px;text-align:right}
+    .participant-volume-slider{appearance:none;-webkit-appearance:none;display:block;width:100%;height:28px;margin:0;background:transparent;cursor:pointer;touch-action:pan-y}
+    .participant-volume-slider::-webkit-slider-runnable-track{height:5px;border-radius:99px;background:linear-gradient(90deg,#3390ec,#64aaff)}
+    .participant-volume-slider::-moz-range-track{height:5px;border-radius:99px;background:linear-gradient(90deg,#3390ec,#64aaff)}
+    .participant-volume-slider::-webkit-slider-thumb{-webkit-appearance:none;width:19px;height:19px;margin-top:-7px;border:2px solid #fff;border-radius:50%;background:#3390ec;box-shadow:0 1px 6px rgba(0,0,0,.3)}
+    .participant-volume-slider::-moz-range-thumb{width:15px;height:15px;border:2px solid #fff;border-radius:50%;background:#3390ec;box-shadow:0 1px 6px rgba(0,0,0,.3)}
     @media (max-width: 380px) {
       .audio-settings-card { width: min(100%, 340px) !important; }
       .audio-device-option { min-height: 38px; font-size: 12px; }
@@ -1992,8 +1997,12 @@
             showToast('Выберите выход звука в Пункте управления iPhone');
             return;
           }
-          const audioElements = [...remoteAudioTracks.values()].map(playback => playback.element);
-          await Promise.all(audioElements.map(element => element.setSinkId(nextDeviceId || '')));
+          if (liveRoom) {
+            await liveRoom.switchActiveDevice('audiooutput', nextDeviceId || '');
+          } else {
+            const audioElements = [...remoteAudioTracks.values()].map(playback => playback.element);
+            await Promise.all(audioElements.map(element => element.setSinkId(nextDeviceId || '')));
+          }
         }
         if (isMic) selectedMicDeviceId = nextDeviceId;
         else selectedSpeakerDeviceId = nextDeviceId;
