@@ -83,7 +83,17 @@ export async function authorizeTelegramByQr(
   onQr: (qr: TelegramQrCode) => Promise<void>,
   onPassword: (hint?: string) => Promise<string>,
 ): Promise<string> {
-  const client = createTelegramClient("", apiId, apiHash);
+  const session = new StringSession("");
+  const numericApiId = Number(apiId);
+  if (!Number.isInteger(numericApiId) || numericApiId <= 0 || !apiHash) {
+    throw new Error("TELEGRAM_API_CREDENTIALS_INVALID");
+  }
+  const client = new TelegramClient(session, numericApiId, apiHash, {
+    connectionRetries: 2,
+    requestRetries: 1,
+    useWSS: false,
+    floodSleepThreshold: 0,
+  });
   await client.connect();
   try {
     await client.signInUserWithQrCode(
@@ -99,7 +109,7 @@ export async function authorizeTelegramByQr(
         onError: async () => true,
       },
     );
-    return client.session.save();
+    return session.save();
   } finally {
     await client.disconnect().catch(() => undefined);
   }
