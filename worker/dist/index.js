@@ -1,4 +1,3 @@
-import { createRequire as __workerCreateRequire } from "node:module"; const require = __workerCreateRequire(import.meta.url);
 var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
