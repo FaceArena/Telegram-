@@ -65,6 +65,4 @@ for (const marker of [
   if (!html.includes(marker)) throw new Error(`Missing screen-share / liquid-glass behavior: ${marker}`);
 }
 
-process.stdout.write("voice-chat.html syntax, audio devices, screen sharing and liquid-glass menu: OK\\n");
-
-process.stdout.write("voice-chat.html syntax, audio devices, screen sharing and liquid-glass menu: OK\\n");
+process.stdout.write("voice-chat.html syntax, audio devices, screen sharing and liquid-glass menu: OK\n");
