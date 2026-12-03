@@ -132,11 +132,42 @@ async function handleTelegramWebhook(request: Request, env: Env): Promise<Respon
 
   const update = await request.json() as TelegramUpdate;
   const message = update.message;
-  if (!message?.text || !message.from || !["group", "supergroup"].includes(message.chat.type)) {
+  if (!message?.text || !message.from) return json({ ok: true });
+
+  const command = message.text.trim().split(/\s+/)[0].split("@")[0].toLowerCase();
+
+  if (message.chat.type === "private") {
+    if (command !== "/start") return json({ ok: true });
+
+    const greeting = [
+      "👋 Привет! Я помогу создать голосовую или видеокомнату прямо в Telegram.",
+      "",
+      "Чтобы начать:",
+      "1. Добавь меня в свою группу.",
+      "2. Выдай мне права администратора — они нужны для проверки участников и публикации комнаты.",
+      "3. Напиши в группе /создать комнату.",
+      "",
+      "Я отправлю в группу кнопку для входа. В комнате смогут общаться до 4 участников одновременно.",
+    ].join("\n");
+
+    try {
+      const bot = await telegramApi(env, "getMe", {}) as { username?: string };
+      const keyboard = bot.username
+        ? { inline_keyboard: [[{ text: "Добавить бота в группу", url: "https://t.me/" + bot.username + "?startgroup=true" }]] }
+        : undefined;
+      await telegramApi(env, "sendMessage", {
+        chat_id: message.chat.id,
+        text: greeting,
+        ...(keyboard ? { reply_markup: keyboard } : {}),
+      });
+    } catch (error) {
+      console.error("Could not send private start greeting", error);
+      return json({ ok: false, error: "Could not send start message" }, 500);
+    }
     return json({ ok: true });
   }
 
-  const command = message.text.trim().split(/\s+/)[0].split("@")[0].toLowerCase();
+  if (!["group", "supergroup"].includes(message.chat.type)) return json({ ok: true });
   if (!["/создать", "/create_room", "/create"].includes(command)) return json({ ok: true });
   if (command === "/создать" && !/^\/создать(?:@\w+)?\s+комнату\b/i.test(message.text.trim())) {
     return json({ ok: true });
