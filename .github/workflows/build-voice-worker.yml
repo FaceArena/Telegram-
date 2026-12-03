@@ -21,7 +21,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 24
-      - run: npx --yes esbuild@0.25.0 worker/src/index.ts --bundle --format=esm --platform=node --external:cloudflare:workers --outfile=worker/dist/index.js
+      - run: npm install --prefix worker\n      - run: npx --yes esbuild@0.25.0 worker/src/index.ts --bundle --format=esm --platform=node --external:cloudflare:workers --outfile=worker/dist/index.js
       - name: Commit compiled Worker bundle
         run: |
           git config user.name "github-actions[bot]"
