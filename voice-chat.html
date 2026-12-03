@@ -1838,7 +1838,9 @@
       const currentId = selectedId && devices.some(device => device.deviceId === selectedId) ? selectedId : '';
       container.replaceChildren();
       const options = [{ id: '', label: defaultLabel }, ...devices.map((device, index) => ({
-        id: device.deviceId, label: device.label || deviceLabel + ' ' + (index + 1)
+        id: device.deviceId, label: device.label
+        ? device.label.replace(/earpiece|receiver/ig, 'Наушник iPhone').replace(/speakerphone|loudspeaker/ig, 'Динамик iPhone')
+        : deviceLabel + ' ' + (index + 1)
       }))];
       options.forEach(option => {
         const button = document.createElement('button');
@@ -1902,7 +1904,7 @@
         speakerSelect.setAttribute('aria-disabled', String(!supportsOutputSelection));
         microphoneSelect.setAttribute('aria-disabled', String(availableAudioInputs.length === 0));
         if (!supportsOutputSelection || availableAudioOutputs.length === 0) {
-          audioDeviceNote.textContent = 'Показываются только устройства, которые iOS передала Mini App. Маршрут наушников и динамика можно также выбрать через Пункт управления iPhone → AirPlay.';
+          audioDeviceNote.textContent = 'iOS может не передавать Mini App разговорный наушник как отдельное устройство. Если его нет в списке, выберите аудиомаршрут через Пункт управления iPhone → AirPlay.';
         } else {
           audioDeviceNote.textContent = 'Список формируется из подключённых устройств iOS и обновляется при их подключении или отключении.';
         }
@@ -1931,6 +1933,12 @@
     audioSettingsSheet.addEventListener('click', event => {
       if (event.target === audioSettingsSheet) closeAudioSettings();
     });
+
+    document.addEventListener('click', () => {
+      if (remoteAudioContext?.state === 'suspended') {
+        remoteAudioContext.resume().catch(() => {});
+      }
+    }, true);
 
     remoteVolume.addEventListener('input', () => {
       remotePlaybackVolume = Math.max(0, Math.min(1, Number(remoteVolume.value) / 100));
