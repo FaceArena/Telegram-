@@ -1132,6 +1132,7 @@
     let isMuted = true;
     let isMicToggling = false;
     let isVideoOn = false;
+    let isVideoToggling = false;
     let selectedMicDeviceId = '';
     let selectedSpeakerDeviceId = '';
     let availableAudioInputs = [];
@@ -1287,7 +1288,31 @@
     function setVideoUI() {
       bar.classList.toggle('video-on', isVideoOn);
       selfVideo.classList.toggle('show', isVideoOn);
+      selfVideo.muted = true;
+      selfVideo.autoplay = true;
+      selfVideo.playsInline = true;
     }
+
+    function attachLocalCameraPreview(track) {
+      if (!track || track.kind !== 'video') return;
+      track.attach(selfVideo);
+      selfVideo.play?.().catch(() => {});
+    }
+
+    function detachLocalCameraPreview(track) {
+      if (track) track.detach(selfVideo);
+      else {
+        selfVideo.pause?.();
+        selfVideo.srcObject = null;
+      }
+    }
+
+    // A user gesture can unlock playback for remote videos in iOS Safari/WebView.
+    document.addEventListener('click', () => {
+      document.querySelectorAll('video.remote-video').forEach(video => {
+        if (video.paused) video.play?.().catch(() => {});
+      });
+    });
 
     function updateParticipantCount() {
       const el = document.getElementById('participantCount');
@@ -1554,7 +1579,18 @@
         if (publication?.source === Track.Source.ScreenShare) clearScreenShareViewer(track, participant);
         track.detach().forEach(element => element.remove());
       });
+      room.on(RoomEvent.LocalTrackPublished, (publication) => {
+        if (publication.source === Track.Source.Camera && isVideoOn) {
+          attachLocalCameraPreview(publication.track);
+          setVideoUI();
+        }
+      });
       room.on(RoomEvent.LocalTrackUnpublished, (publication) => {
+        if (publication.source === Track.Source.Camera) {
+          detachLocalCameraPreview(publication.track);
+          isVideoOn = false;
+          setVideoUI();
+        }
         if (publication.source === Track.Source.ScreenShare) setScreenShareMenuState(false);
       });
       room.on(RoomEvent.ActiveSpeakersChanged, speakers => {
@@ -1578,6 +1614,8 @@
         reconnectAttempts = 0;
         showToast('Соединение восстановлено');
         room.remoteParticipants.forEach(renderRemoteParticipant);
+        const cameraPublication = room.localParticipant.getTrackPublication(Track.Source.Camera);
+        if (isVideoOn && cameraPublication?.track) attachLocalCameraPreview(cameraPublication.track);
       });
       room.on(RoomEvent.Disconnected, () => {
         if (isLeaving) return;
@@ -1720,18 +1758,25 @@
     document.getElementById('videoBtn').addEventListener('click', async () => {
       haptic(); anim('video', 'a-pop');
       if (!liveRoom) { showToast('Подключение к комнате ещё не готово'); return; }
+      if (isVideoToggling) return;
+      isVideoToggling = true;
+      const previousVideoState = isVideoOn;
+      const nextVideoState = !previousVideoState;
+      isVideoOn = nextVideoState;
+      setVideoUI();
       try {
-        isVideoOn = !isVideoOn;
-        await liveRoom.localParticipant.setCameraEnabled(isVideoOn);
+        await liveRoom.localParticipant.setCameraEnabled(nextVideoState);
         const publication = liveRoom.localParticipant.getTrackPublication(livekitModule.Track.Source.Camera);
-        if (isVideoOn && publication?.track) publication.track.attach(selfVideo);
-        if (!isVideoOn && publication?.track) publication.track.detach(selfVideo);
+        if (nextVideoState && publication?.track) attachLocalCameraPreview(publication.track);
+        else if (!nextVideoState) detachLocalCameraPreview(publication?.track);
         setVideoUI();
-        showToast(isVideoOn ? 'Камера включена' : 'Камера выключена');
+        showToast(nextVideoState ? 'Камера включена' : 'Камера выключена');
       } catch (error) {
-        isVideoOn = !isVideoOn;
+        isVideoOn = previousVideoState;
         setVideoUI();
-        showToast('Не удалось включить камеру');
+        showToast(nextVideoState ? 'Не удалось включить камеру' : 'Не удалось выключить камеру');
+      } finally {
+        isVideoToggling = false;
       }
     });
 
