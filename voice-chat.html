@@ -1344,14 +1344,14 @@
       if (activeProfile) openTelegramProfile(activeProfile);
     });
 
-    function applyParticipantProfile(profile) {
+    function applyParticipantProfile(profile, force = false) {
       if (!profile?.userId) return;
       const id = String(profile.userId);
       const previous = participantProfiles.get(id);
       const isNew = !previous;
-      const nameChanged = isNew || previous.displayName !== profile.displayName;
-      const micChanged = isNew || previous.micEnabled !== profile.micEnabled;
-      const photoChanged = isNew || previous.photoUrl !== profile.photoUrl;
+      const nameChanged = force || isNew || previous.displayName !== profile.displayName;
+      const micChanged = force || isNew || previous.micEnabled !== profile.micEnabled;
+      const photoChanged = force || isNew || previous.photoUrl !== profile.photoUrl;
       participantProfiles.set(id, profile);
       const item = remoteNodes.get(id);
       if (!item) return;
@@ -1464,7 +1464,7 @@
       row.appendChild(kickButton);
       remoteParticipantsEl.appendChild(card);
       remoteNodes.set(id, { card, videoWrap });
-      if (profile) applyParticipantProfile(profile);
+      if (profile) applyParticipantProfile(profile, true);
       return { card, videoWrap };
     }
 
