@@ -1,0 +1,22 @@
+{
+  "name": "telegram-voice-rooms-worker",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check:html": "node scripts/check-html.mjs"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261129.1",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2",
+    "@types/qrcode": "^1.5.5",
+    "@types/node": "^24.10.0"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4",
+    "teleproto": "^1.234.0"
+  }
+}

@@ -1,0 +1,29 @@
+name: Voice rooms worker checks
+
+concurrency:
+  group: voice-rooms-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  push:
+    branches:
+      - feature/telegram-voice-rooms-backend
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  worker:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: npm install
+      - run: npm run check:html
+      - run: npm run typecheck
+      - run: npm test

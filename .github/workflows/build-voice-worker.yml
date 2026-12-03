@@ -1,0 +1,48 @@
+name: Build voice rooms Worker bundle
+
+on:
+  push:
+    branches:
+      - feature/telegram-voice-rooms-backend
+    paths:
+      - "worker/src/**"
+      - "worker/package.json"
+      - "worker/package-lock.json"
+      - ".github/workflows/build-voice-worker.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-voice-worker-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: feature/telegram-voice-rooms-backend
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: npm install --prefix worker
+      - run: npm run --prefix worker typecheck
+      - run: npx --yes esbuild@0.25.0 worker/src/index.ts --bundle --format=esm --platform=node --alias:node:buffer=./worker/src/username/node-buffer-shim.ts --alias:node:crypto=./worker/src/username/node-crypto-shim.ts --alias:node:module=./worker/src/username/node-module-shim.ts --alias:node:zlib=./worker/src/username/node-zlib-shim.ts --external:cloudflare:workers --outfile=worker/dist/index.js
+      - name: Commit compiled Worker bundle
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add worker/dist/index.js
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "build: compile voice rooms Worker"
+          for attempt in 1 2 3; do
+            git fetch origin feature/telegram-voice-rooms-backend
+            git rebase origin/feature/telegram-voice-rooms-backend
+            if git push origin HEAD:feature/telegram-voice-rooms-backend; then exit 0; fi
+            sleep 2
+          done
+          echo "Could not push compiled bundle after 3 attempts"
+          exit 1

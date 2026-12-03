@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Голосовой чат</title>
+  <meta name="voice-rooms-api" content="https://telegram-voice-rooms.featuresfaded.workers.dev">
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <style>
     :root {
@@ -28,7 +29,10 @@
     }
 
     html, body {
+      width: 100%;
       height: 100%;
+      min-height: 100vh;
+      min-height: 100dvh;
       background: var(--bg);
       color: var(--text-primary);
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
@@ -38,7 +42,10 @@
     .app {
       display: flex;
       flex-direction: column;
+      width: 100%;
       height: 100%;
+      min-height: 100vh;
+      min-height: 100dvh;
       padding-top: var(--safe-top);
       padding-bottom: var(--safe-bottom);
     }
@@ -128,6 +135,9 @@
     }
 
     .avatar {
+      position: relative;
+      isolation: isolate;
+      overflow: visible;
       width: 42px;
       height: 42px;
       border-radius: 50%;
@@ -145,6 +155,7 @@
     .avatar img {
       width: 100%;
       height: 100%;
+      border-radius: 50%;
       object-fit: cover;
     }
 
@@ -171,6 +182,22 @@
       width: 24px;
       height: 24px;
       opacity: 0.7;
+      transition: opacity .28s ease, transform .28s cubic-bezier(.2,.75,.25,1);
+    }
+
+    .mute-icon svg {
+      width: 100%;
+      height: 100%;
+      transition: fill .28s ease;
+    }
+
+    .mute-icon.is-speaking {
+      opacity: 1;
+      transform: scale(1.1);
+    }
+
+    .mute-icon.is-speaking svg {
+      fill: #30d158 !important;
     }
 
     .divider {
@@ -373,7 +400,7 @@
       .float, .halo .layer, .btn { animation: none; }
     }
 
-    /* camera preview + speaking indicator */
+    /* camera preview + Telegram-style blue speaking pulse */
     .video-preview {
       display: none;
       width: 100%;
@@ -384,7 +411,262 @@
       transform: scaleX(-1);
     }
     .video-preview.show { display: block; }
-    .avatar.speaking { box-shadow: 0 0 0 3px #34c759; }
+    .avatar::after {
+      content: "";
+      position: absolute;
+      inset: -4px;
+      z-index: 2;
+      border: 2px solid rgba(51,144,236,.9);
+      border-radius: 50%;
+      box-shadow: 0 0 0 3px rgba(51,144,236,.18), 0 0 16px rgba(51,144,236,.35);
+      opacity: 0;
+      transform: scale(.94);
+      pointer-events: none;
+      transition: opacity .32s ease, transform .32s cubic-bezier(.2,.75,.25,1), box-shadow .32s ease;
+    }
+    .avatar.speaking::after {
+      opacity: 1;
+      transform: scale(1);
+      animation: speakerPulse 1.25s ease-in-out infinite;
+    }
+    @keyframes speakerPulse {
+      0%, 100% { box-shadow: 0 0 0 3px rgba(51,144,236,.18), 0 0 14px rgba(51,144,236,.34); }
+      50% { box-shadow: 0 0 0 7px rgba(51,144,236,.10), 0 0 22px rgba(51,144,236,.58); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .avatar::after { transition: opacity .32s ease; }
+      .avatar.speaking::after { animation: none; }
+    }
+
+    .remote-participants {
+      display: flex; flex-direction: column; gap: 0; margin-top: 8px;
+      overflow: hidden; border-radius: 24px; background: #1c1c1e;
+    }
+    .remote-participant-card {
+      min-width: 0; display: flex; flex-direction: column; gap: 0;
+      padding: 0 12px; border: 0; border-radius: 0;
+      background: transparent;
+      transition: background .2s ease, transform .22s ease;
+    }
+    .remote-participant-card + .remote-participant-card .remote-participant {
+      border-top: 1px solid rgba(255,255,255,.075);
+    }
+    .remote-participant-card:active { background: rgba(255,255,255,.035); }
+    .remote-participant-card.is-screen-sharing {
+      order: -1; padding: 0; background: transparent;
+    }
+    .remote-participant { display: flex; align-items: center; gap: 12px; min-height: 66px; padding: 8px 4px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+    .remote-participant .avatar { width: 42px; height: 42px; font-size: 16px; }
+    .remote-participant .participant-name { font-size: 16px; letter-spacing: -.15px; }
+    .remote-participant .mute-icon { width: 22px; height: 22px; }
+    .remote-participant-card.is-screen-sharing .remote-participant { min-height: 64px; padding: 8px 14px; border-top: 1px solid rgba(255,255,255,.075); }
+    .remote-participant-card.is-screen-sharing .remote-participant:active { background: rgba(255,255,255,.07); }
+    .screen-share-viewer {
+      display: none; position: relative; width: 100%; overflow: hidden;
+      border: 1px solid rgba(48,209,88,.85); border-radius: 19px;
+      background: #050608; box-shadow: 0 5px 20px rgba(0,0,0,.24);
+      transition: height .32s cubic-bezier(.2,.8,.2,1), border-radius .32s ease;
+    }
+    .screen-share-viewer.show { display: block; animation: shareViewerIn .42s cubic-bezier(.16,1,.3,1) both; }
+    .screen-share-viewer video { display: block; width: 100%; height: clamp(190px, 31vh, 310px); object-fit: contain; background: #050608; }
+    .remote-participant-card.screen-share-focus .screen-share-viewer video { height: min(78vh, 760px); }
+    .remote-participant-card.screen-share-focus .screen-share-viewer { border-radius: 22px; }
+    .screen-share-caption { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 11px; color:rgba(255,255,255,.9); font-size:12px; background:rgba(28,29,32,.92); }
+    .screen-share-close { border:0; padding:4px 8px; border-radius:8px; color:#fff; background:rgba(255,255,255,.12); font:inherit; }
+    @keyframes shareViewerIn { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
+    .kick-participant {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      flex: 0 0 30px;
+      width: 30px;
+      height: 30px;
+      border: 0;
+      border-radius: 50%;
+      background: rgba(255,59,48,.14);
+      color: var(--danger);
+      font-size: 25px;
+      font-weight: 400;
+      line-height: 1;
+      cursor: pointer;
+      opacity: 0;
+      transform: scale(.82);
+      transition: opacity .18s ease, transform .18s ease, background .18s ease;
+    }
+    body.kick-mode .kick-participant { display: inline-flex; opacity: 1; transform: scale(1); }
+    .kick-participant:active { background: rgba(255,59,48,.28); transform: scale(.92); }
+    .remote-participant .avatar { flex: 0 0 42px; width: 42px; height: 42px; }
+    .remote-participant .participant-name { color: var(--text-primary); }
+    .remote-video-wrap { width: 100%; }
+    .remote-video { display: block; width: 100%; max-height: 220px; object-fit: cover; border-radius: 14px; background: #111; margin-top: 8px; }
+    .remote-audio { position: fixed; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+    .remote-participant.is-reconnecting { opacity: .72; }
+    .participant-status { color: var(--text-secondary); font-size: 12px; margin-top: 2px; }
+
+    .profile-sheet { position: fixed; inset: 0; z-index: 120; display: flex; align-items: flex-end; justify-content: center; padding: 16px; background: rgba(0,0,0,.58); opacity: 0; pointer-events: none; transition: opacity .2s ease; }
+    .profile-sheet.show { opacity: 1; pointer-events: auto; }
+    .profile-card { position: relative; width: 100%; max-width: 420px; padding: 24px; border: 1px solid rgba(255,255,255,.12); border-radius: 24px; background: #202023; box-shadow: 0 18px 60px rgba(0,0,0,.5); transform: translateY(18px); transition: transform .2s ease; text-align: center; }
+    .profile-sheet.show .profile-card { transform: translateY(0); }
+    .profile-close { position: absolute; top: 12px; right: 12px; width: 34px; height: 34px; border: 0; border-radius: 50%; background: rgba(255,255,255,.1); color: #fff; font-size: 22px; }
+    .profile-avatar { width: 76px; height: 76px; margin: 0 auto 14px; border-radius: 50%; overflow: hidden; display: flex; align-items: center; justify-content: center; background: var(--purple); color: #fff; font-size: 28px; font-weight: 600; }
+    .profile-avatar img { width: 100%; height: 100%; object-fit: cover; }
+    .profile-name { font-size: 20px; font-weight: 650; overflow-wrap: anywhere; }
+    .profile-username { margin-top: 5px; color: var(--text-secondary); font-size: 14px; }
+    .profile-open { width: 100%; margin-top: 22px; padding: 13px 16px; border: 0; border-radius: 14px; background: var(--accent-blue); color: #fff; font-size: 15px; font-weight: 600; }
+
+    /* Audio device picker — matching the room's iOS liquid-glass menu */
+    .audio-settings-sheet {
+      position: fixed; inset: 0; z-index: 140; display: flex; align-items: flex-end;
+      justify-content: center; padding: 14px 12px calc(var(--safe-bottom) + 14px);
+      background: rgba(7,9,13,0); opacity: 0; pointer-events: none;
+      -webkit-backdrop-filter: blur(0); backdrop-filter: blur(0);
+      transition: opacity .38s cubic-bezier(.22,1,.36,1), background .42s ease,
+        -webkit-backdrop-filter .42s ease, backdrop-filter .42s ease;
+    }
+    .audio-settings-sheet.show {
+      opacity: 1; pointer-events: auto; background: rgba(7,9,13,.22);
+      -webkit-backdrop-filter: blur(9px); backdrop-filter: blur(9px);
+    }
+    .audio-settings-card {
+      position: relative; isolation: isolate; width: min(100%, 430px); overflow: hidden;
+      padding: 17px 16px calc(17px + var(--safe-bottom)); border: 1px solid rgba(255,255,255,.2);
+      border-radius: 25px;
+      background: linear-gradient(145deg, rgba(108,113,123,.62), rgba(42,44,50,.79) 48%, rgba(28,30,35,.84));
+      -webkit-backdrop-filter: blur(42px) saturate(205%); backdrop-filter: blur(42px) saturate(205%);
+      box-shadow: 0 22px 58px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.22), inset 0 -1px 0 rgba(255,255,255,.04);
+      opacity: 0; filter: blur(10px); transform: translate3d(0,24px,0) scale(.965);
+      transform-origin: center bottom; will-change: transform, opacity, filter;
+      transition: transform .5s cubic-bezier(.16,1,.3,1), opacity .3s ease, filter .42s ease;
+    }
+    .audio-settings-card::before {
+      content:""; position:absolute; z-index:-1; inset:-55% -35%; pointer-events:none;
+      background: radial-gradient(ellipse at 22% 10%, rgba(255,255,255,.22), transparent 44%),
+        linear-gradient(115deg, transparent 35%, rgba(255,255,255,.07) 50%, transparent 65%);
+      opacity:.8;
+    }
+    .audio-settings-sheet.show .audio-settings-card {
+      opacity:1; filter:blur(0); transform:translate3d(0,0,0) scale(1);
+    }
+    .audio-settings-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:17px; }
+    .audio-settings-title { font-size:18px; font-weight:650; letter-spacing:-.35px; }
+    .audio-settings-close {
+      width:34px; height:34px; border:1px solid rgba(255,255,255,.1); border-radius:50%;
+      background:rgba(255,255,255,.12); color:#fff; font-size:22px;
+      -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px);
+    }
+    .audio-settings-label { display:block; margin:15px 0 7px; color:rgba(255,255,255,.7); font-size:12px; font-weight:600; letter-spacing:.15px; }
+    .audio-settings-select {
+      width:100%; min-height:49px; padding:0 14px; border:1px solid rgba(255,255,255,.14);
+      border-radius:14px; outline:none; background:rgba(15,17,22,.48); color:#fff; font:inherit;
+      color-scheme:dark; box-shadow:inset 0 1px 0 rgba(255,255,255,.06);
+      -webkit-backdrop-filter:blur(18px); backdrop-filter:blur(18px);
+    }
+    .audio-settings-select:focus { border-color:rgba(105,170,255,.65); }
+    .audio-settings-select:disabled { opacity:.48; }
+    .audio-settings-note { margin-top:13px; padding:10px 11px; border-radius:12px; color:rgba(255,255,255,.65); font-size:12px; line-height:1.45; background:rgba(0,0,0,.16); }
+    @media (prefers-reduced-motion: reduce) {
+      .audio-settings-sheet, .audio-settings-card { transition:none; }
+    }
+    .mic-loading-spinner {
+      position: absolute; z-index: 6; left: 42.275%; width: 15.166%; top: 13.603%; height: 58.824%;
+      border: 2px solid rgba(255,255,255,.22); border-top-color: #fff; border-right-color: #fff;
+      border-radius: 50%; opacity: 0; pointer-events: none;
+    }
+    .bar.is-connecting .mic-loading-spinner { opacity: 1; animation: spin .82s linear infinite; }
+    @media (prefers-reduced-motion: reduce) {
+      .bar.is-connecting .mic-loading-spinner { animation: none; }
+    }
+
+    /* Three-dot actions menu — fluid iOS liquid glass */
+    .room-menu-sheet {
+      position: fixed; inset: 0; z-index: 130; display: flex; align-items: flex-start;
+      justify-content: flex-start; padding: calc(var(--safe-top) + 52px) 12px 16px;
+      background: rgba(8,10,14,0); opacity: 0; pointer-events: none;
+      -webkit-backdrop-filter: blur(0); backdrop-filter: blur(0);
+      transition: opacity .38s cubic-bezier(.22,1,.36,1), background .42s ease,
+        -webkit-backdrop-filter .42s ease, backdrop-filter .42s ease;
+    }
+    .room-menu-sheet.show {
+      opacity: 1; pointer-events: auto; background: rgba(8,10,14,.16);
+      -webkit-backdrop-filter: blur(7px); backdrop-filter: blur(7px);
+    }
+    .room-menu-card {
+      position: relative; isolation: isolate; width: min(326px, calc(100vw - 24px));
+      overflow: hidden; padding: 5px 0; border: 1px solid rgba(255,255,255,.2);
+      border-radius: 21px;
+      background: linear-gradient(145deg, rgba(112,116,124,.58), rgba(43,45,50,.72) 48%, rgba(30,32,36,.78));
+      -webkit-backdrop-filter: blur(38px) saturate(205%); backdrop-filter: blur(38px) saturate(205%);
+      box-shadow: 0 18px 48px rgba(0,0,0,.34), 0 2px 8px rgba(0,0,0,.16),
+        inset 0 1px 0 rgba(255,255,255,.22), inset 0 -1px 0 rgba(255,255,255,.045);
+      opacity: 0; filter: blur(8px); transform: translate3d(0,-13px,0) scale(.94);
+      transform-origin: top left; will-change: transform, opacity, filter;
+      transition: transform .48s cubic-bezier(.16,1,.3,1), opacity .28s ease,
+        filter .42s cubic-bezier(.16,1,.3,1);
+    }
+    .room-menu-card::before {
+      content: ""; position: absolute; z-index: -1; inset: -55% -35%;
+      pointer-events: none; opacity: 0;
+      background: radial-gradient(ellipse at 28% 18%, rgba(255,255,255,.22), transparent 46%),
+        linear-gradient(115deg, transparent 32%, rgba(255,255,255,.075) 48%, transparent 64%);
+      transform: translate3d(-8%, -4%, 0) rotate(-8deg);
+      transition: opacity .4s ease, transform .85s cubic-bezier(.16,1,.3,1);
+    }
+    .room-menu-sheet.show .room-menu-card {
+      opacity: 1; filter: blur(0); transform: translate3d(0,0,0) scale(1);
+    }
+    .room-menu-sheet.show .room-menu-card::before {
+      opacity: 1; transform: translate3d(0,0,0) rotate(0);
+    }
+    .room-menu-item {
+      position: relative; width: 100%; min-height: 52px; display: flex; align-items: center;
+      gap: 15px; padding: 8px 17px; border: 0; background: transparent; color: #fff;
+      text-align: left; font: inherit; font-size: 16px; font-weight: 520;
+      letter-spacing: -.25px; cursor: pointer;
+      transition: background .2s ease, transform .28s cubic-bezier(.16,1,.3,1);
+      -webkit-tap-highlight-color: transparent;
+    }
+    .room-menu-item:active { background: rgba(255,255,255,.13); transform: scale(.985); }
+    .room-menu-item:disabled { opacity: .42; }
+    .room-menu-icon { width: 26px; height: 26px; flex: 0 0 26px; display: grid; place-items: center; }
+    .room-menu-icon svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .room-menu-item.danger { color: #ff6259; }
+    .room-menu-separator { height: 1px; margin: 4px 15px; background: rgba(255,255,255,.14); }
+    .room-menu-item.primary-action { min-height: 56px; font-weight: 600; }
+    .room-menu-item.primary-action .room-menu-icon { color: #63a8ff; }
+    .room-menu-item.primary-action.is-active { color: #75b5ff; }
+    @media (prefers-reduced-motion: reduce) {
+      .room-menu-sheet, .room-menu-card, .room-menu-card::before, .room-menu-item { transition: none; }
+    }
+
+    .screen-share-viewer {
+      display: none; position: relative; width: 100%; margin: 0 0 14px; overflow: hidden;
+      border: 1px solid rgba(255,255,255,.12); border-radius: 18px;
+      background: #08090b; box-shadow: 0 10px 30px rgba(0,0,0,.24);
+    }
+    .screen-share-viewer.show { display: block; animation: shareViewerIn .42s cubic-bezier(.16,1,.3,1) both; }
+    .screen-share-viewer video {
+      display: block; width: 100%; max-height: min(58vh, 460px); object-fit: contain;
+      background: #050505; cursor: zoom-in;
+    }
+    .screen-share-viewer.expanded {
+      position: fixed; z-index: 140; inset: 12px; width: auto; margin: 0;
+      display: flex; flex-direction: column; justify-content: center;
+      background: rgba(0,0,0,.96); border-radius: 16px;
+    }
+    .screen-share-viewer.expanded video { max-height: calc(100% - 48px); object-fit: contain; cursor: zoom-out; }
+    .screen-share-caption {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 10px 13px; color: rgba(255,255,255,.92); font-size: 13px;
+      background: rgba(28,29,32,.92);
+    }
+    .screen-share-close {
+      border: 0; padding: 4px 8px; border-radius: 9px;
+      color: #fff; background: rgba(255,255,255,.12); font: inherit;
+    }
+    @keyframes shareViewerIn {
+      from { opacity: 0; transform: translateY(12px) scale(.985); filter: blur(5px); }
+      to { opacity: 1; transform: none; filter: blur(0); }
+    }
 
     /* Toast */
     .toast {
@@ -414,6 +696,252 @@
       width: 24px;
       height: 24px;
       fill: currentColor;
+    }
+
+   
+    /* Unified Telegram-style participant surface: one background, one alignment grid. */
+    .participant-card {
+      padding: 0 !important;
+      gap: 0 !important;
+      overflow: hidden;
+      background: #1c1c1e !important;
+      border: 0 !important;
+      border-radius: 24px !important;
+      box-shadow: none !important;
+      -webkit-backdrop-filter: none !important;
+      backdrop-filter: none !important;
+    }
+    .participant-card > .participant-row {
+      min-height: 66px;
+      padding: 10px 16px;
+      box-sizing: border-box;
+    }
+    .participant-card > .divider {
+      margin: 0;
+      flex: 0 0 1px;
+      background: rgba(255,255,255,.075);
+    }
+    .participant-card > .remote-participants {
+      width: 100%;
+      margin: 0;
+      padding: 0;
+      border-radius: 0;
+      background: transparent;
+      overflow: visible;
+    }
+    .remote-participant-card {
+      padding: 0 16px !important;
+      background: transparent !important;
+      border: 0 !important;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+    }
+    .remote-participant-card + .remote-participant-card .remote-participant {
+      border-top: 1px solid rgba(255,255,255,.075);
+    }
+    .remote-participant {
+      min-height: 66px;
+      padding: 10px 0 !important;
+      box-sizing: border-box;
+      gap: 12px;
+    }
+    .remote-participant-card.is-screen-sharing {
+      padding: 0 !important;
+      background: transparent !important;
+    }
+    .remote-participant-card.is-screen-sharing .remote-participant {
+      min-height: 66px;
+      padding: 10px 16px !important;
+      border-top: 1px solid rgba(255,255,255,.075);
+    }
+    .remote-participant-card.is-screen-sharing .screen-share-viewer {
+      width: 100%;
+      margin: 0;
+      border-radius: 19px;
+    }
+    .remote-participant-card.screen-share-focus .screen-share-viewer video {
+      height: min(78vh, 760px);
+    }
+    .remote-participant .avatar,
+    .participant-card > .participant-row .avatar {
+      flex: 0 0 42px;
+      width: 42px;
+      height: 42px;
+    }
+    @media (max-width: 480px) {
+      .participant-card { border-radius: 24px !important; }
+      .participant-card > .participant-row,
+      .remote-participant-card.is-screen-sharing .remote-participant {
+        padding-left: 16px !important;
+        padding-right: 16px !important;
+      }
+      .remote-participant-card { padding-left: 16px !important; padding-right: 16px !important; }
+    }
+
+  
+    /* Promote the active share card above the local row without moving live DOM nodes. */
+    .participant-card {
+      display: grid !important;
+      grid-template-columns: minmax(0, 1fr);
+      align-content: start;
+    }
+    .participant-card > .remote-participants { display: contents !important; }
+    .participant-card > .participant-row { order: -1; }
+    .participant-card > .divider { display: none !important; }
+    .participant-card .remote-participant-card.is-screen-sharing { order: -2; }
+    .participant-card .remote-participant-card:not(.is-screen-sharing) { order: 0; }
+    .participant-card .remote-participant-card:not(.is-screen-sharing):first-child .remote-participant {
+      border-top: 1px solid rgba(255,255,255,.075);
+    }
+
+  
+    /* Refined iOS motion: the menu exits back toward its trigger, without heavy background blur. */
+    .room-menu-sheet {
+      background: rgba(8,10,14,0) !important;
+      -webkit-backdrop-filter: blur(0) !important;
+      backdrop-filter: blur(0) !important;
+      transition: opacity .42s cubic-bezier(.22,1,.36,1), background .42s ease !important;
+    }
+    .room-menu-sheet.show {
+      background: rgba(8,10,14,.10) !important;
+      -webkit-backdrop-filter: blur(2px) !important;
+      backdrop-filter: blur(2px) !important;
+    }
+    .room-menu-card {
+      filter: none !important;
+      -webkit-backdrop-filter: blur(17px) saturate(165%) !important;
+      backdrop-filter: blur(17px) saturate(165%) !important;
+      transform: translate3d(-10px,-16px,0) scale(.91) !important;
+      opacity: 0 !important;
+      transition: transform .46s cubic-bezier(.22,1,.36,1), opacity .32s ease !important;
+    }
+    .room-menu-sheet.show .room-menu-card {
+      transform: translate3d(0,0,0) scale(1) !important;
+      opacity: 1 !important;
+    }
+    .room-menu-card::before { opacity: .42 !important; }
+    .room-menu-sheet.show .room-menu-card::before { opacity: .72 !important; }
+    .audio-settings-sheet {
+      background: rgba(7,9,13,0) !important;
+      -webkit-backdrop-filter: blur(0) !important;
+      backdrop-filter: blur(0) !important;
+      transition: opacity .4s cubic-bezier(.22,1,.36,1), background .4s ease !important;
+    }
+    .audio-settings-sheet.show {
+      background: rgba(7,9,13,.12) !important;
+      -webkit-backdrop-filter: blur(2px) !important;
+      backdrop-filter: blur(2px) !important;
+    }
+    .audio-settings-card {
+      filter: none !important;
+      -webkit-backdrop-filter: blur(18px) saturate(170%) !important;
+      backdrop-filter: blur(18px) saturate(170%) !important;
+      transform: translate3d(0,28px,0) scale(.965) !important;
+      opacity: 0 !important;
+      transition: transform .48s cubic-bezier(.22,1,.36,1), opacity .32s ease !important;
+    }
+    .audio-settings-sheet.show .audio-settings-card {
+      transform: translate3d(0,0,0) scale(1) !important;
+      opacity: 1 !important;
+    }
+    .audio-settings-card::before { opacity: .38 !important; }
+    .audio-settings-head { margin-bottom: 14px !important; }
+    .audio-settings-label {
+      margin: 13px 0 6px !important;
+      color: rgba(255,255,255,.78) !important;
+      font-size: 13px !important;
+      letter-spacing: -.1px !important;
+    }
+    .audio-settings-select {
+      min-height: 52px !important;
+      border-radius: 15px !important;
+      background: rgba(255,255,255,.085) !important;
+      border: 1px solid rgba(255,255,255,.12) !important;
+      -webkit-backdrop-filter: none !important;
+      backdrop-filter: none !important;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.08) !important;
+    }
+    .audio-settings-note { margin-top: 12px !important; }
+    @media (prefers-reduced-motion: reduce) {
+      .room-menu-sheet, .room-menu-card, .audio-settings-sheet, .audio-settings-card {
+        transition-duration: .01ms !important;
+      }
+    }
+
+  
+    /* Compact mobile audio chooser: visible options, no nested dropdowns. */
+    .audio-settings-card {
+      width: min(100%, 360px) !important;
+      max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 28px);
+      overflow-y: auto !important;
+      padding: 14px 13px calc(13px + var(--safe-bottom)) !important;
+      border-radius: 21px !important;
+      background: linear-gradient(145deg, rgba(75,80,90,.78), rgba(29,31,37,.91) 70%) !important;
+      -webkit-backdrop-filter: blur(20px) saturate(145%) !important;
+      backdrop-filter: blur(20px) saturate(145%) !important;
+      border-color: rgba(255,255,255,.15) !important;
+      box-shadow: 0 16px 38px rgba(0,0,0,.34), inset 0 1px 0 rgba(255,255,255,.14) !important;
+    }
+    .audio-settings-title { font-size: 16px !important; }
+    .audio-settings-head { margin-bottom: 8px !important; }
+    .audio-settings-label { margin: 10px 0 6px !important; font-size: 12px !important; }
+    .audio-device-options { display: grid; gap: 5px; }
+    .audio-device-option {
+      width: 100%; min-height: 40px; display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; padding: 8px 11px; border-radius: 11px; text-align: left;
+      color: rgba(255,255,255,.9); font: inherit; font-size: 13px;
+      background: rgba(255,255,255,.055); border: 1px solid rgba(255,255,255,.075);
+      -webkit-tap-highlight-color: transparent;
+    }
+    .audio-device-option:active { background: rgba(255,255,255,.13); }
+    .audio-device-option.is-selected {
+      color: #fff; background: rgba(75,145,245,.19); border-color: rgba(100,165,255,.38);
+    }
+    .audio-device-option-name { min-width: 0; overflow-wrap: anywhere; }
+    .audio-device-check { opacity: 0; color: #8bbcff; font-size: 14px; font-weight: 700; }
+    .audio-device-option.is-selected .audio-device-check { opacity: 1; }
+    .audio-device-options.is-unavailable { opacity: .6; }
+    .audio-device-empty { padding: 9px 10px; color: rgba(255,255,255,.56); font-size: 12px; }
+    .audio-settings-note { margin-top: 9px !important; padding: 8px 9px !important; font-size: 11px !important; }
+    .audio-settings-close { width: 30px !important; height: 30px !important; font-size: 19px !important; }
+    /* Smaller, restrained glass menu for narrow screens. */
+    .room-menu-sheet { padding: calc(var(--safe-top) + 48px) 10px 12px !important; }
+    .room-menu-card {
+      width: min(286px, calc(100vw - 20px)) !important;
+      padding: 4px 0 !important; border-radius: 17px !important;
+      background: linear-gradient(145deg, rgba(76,81,90,.8), rgba(28,30,35,.92) 72%) !important;
+      -webkit-backdrop-filter: blur(19px) saturate(150%) !important;
+      backdrop-filter: blur(19px) saturate(150%) !important;
+      border-color: rgba(255,255,255,.15) !important;
+      box-shadow: 0 15px 36px rgba(0,0,0,.32), inset 0 1px 0 rgba(255,255,255,.14) !important;
+    }
+    .room-menu-item { min-height: 44px !important; gap: 11px !important; padding: 7px 13px !important; font-size: 14px !important; }
+    .room-menu-item.primary-action { min-height: 47px !important; }
+    .room-menu-icon { width: 22px !important; height: 22px !important; flex-basis: 22px !important; }
+    .room-menu-icon svg { width: 20px !important; height: 20px !important; }
+    .room-menu-separator { margin: 3px 12px !important; }
+    .participant-volume-sheet{position:fixed;inset:0;z-index:130;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(0,0,0,.38);backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px);opacity:0;visibility:hidden;transition:opacity .2s ease,visibility .2s ease}
+    .participant-volume-sheet.show{opacity:1;visibility:visible}
+    .participant-volume-card{width:min(320px,100%);padding:17px;border-radius:20px;background:linear-gradient(155deg,rgba(57,60,67,.98),rgba(29,30,34,.98));border:1px solid rgba(255,255,255,.13);box-shadow:0 20px 58px rgba(0,0,0,.48),inset 0 1px 0 rgba(255,255,255,.09);transform:translateY(10px) scale(.96);opacity:.7;transition:transform .24s cubic-bezier(.2,.8,.2,1),opacity .2s ease}
+    .participant-volume-sheet.show .participant-volume-card{transform:translateY(0) scale(1);opacity:1}
+    .participant-volume-head{display:flex;align-items:center;justify-content:space-between;font-size:15px;font-weight:650;letter-spacing:-.2px}
+    .participant-volume-close{width:30px;height:30px;border:0;border-radius:50%;background:rgba(255,255,255,.1);color:#ddd;font-size:22px}
+    .participant-volume-person{display:flex;align-items:center;gap:10px;margin:17px 0 15px}
+    .participant-volume-avatar{width:40px;height:40px;flex:0 0 40px;border-radius:50%;display:grid;place-items:center;overflow:hidden;background:#3390ec;font-weight:600}
+    .participant-volume-avatar img{width:100%;height:100%;object-fit:cover}
+    .participant-volume-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+    .participant-volume-value{font-size:13px;color:#c4c7ce;font-variant-numeric:tabular-nums;min-width:38px;text-align:right}
+    .participant-volume-slider{appearance:none;-webkit-appearance:none;display:block;width:100%;height:28px;margin:0;background:transparent;cursor:pointer;touch-action:pan-y}
+    .participant-volume-slider::-webkit-slider-runnable-track{height:5px;border-radius:99px;background:linear-gradient(90deg,#3390ec,#64aaff)}
+    .participant-volume-slider::-moz-range-track{height:5px;border-radius:99px;background:linear-gradient(90deg,#3390ec,#64aaff)}
+    .participant-volume-slider::-webkit-slider-thumb{-webkit-appearance:none;width:19px;height:19px;margin-top:-7px;border:2px solid #fff;border-radius:50%;background:#3390ec;box-shadow:0 1px 6px rgba(0,0,0,.3)}
+    .participant-volume-slider::-moz-range-thumb{width:15px;height:15px;border:2px solid #fff;border-radius:50%;background:#3390ec;box-shadow:0 1px 6px rgba(0,0,0,.3)}
+    .participant-profile-action{display:flex;align-items:center;justify-content:center;width:100%;min-height:43px;margin-top:13px;padding:0 14px;border:1px solid rgba(255,255,255,.12);border-radius:12px;background:rgba(255,255,255,.09);color:#fff;font:600 14px -apple-system,BlinkMacSystemFont,sans-serif;cursor:pointer}
+    .participant-profile-action:active{background:rgba(255,255,255,.16)}
+    @media (max-width: 380px) {
+      .audio-settings-card { width: min(100%, 340px) !important; }
+      .audio-device-option { min-height: 38px; font-size: 12px; }
+      .room-menu-card { width: min(274px, calc(100vw - 20px)) !important; }
     }
 
   </style>
@@ -458,14 +986,8 @@
         <video class="video-preview" id="selfVideo" autoplay muted playsinline></video>
 
         <div class="divider"></div>
+        <div class="remote-participants" id="remoteParticipants"></div>
 
-        <div class="invite-row" id="inviteBtn">
-          <svg class="invite-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
-            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
-          </svg>
-          <span class="invite-text">Ссылка-приглашение</span>
-        </div>
       </div>
     </div>
 
@@ -493,6 +1015,7 @@
         <div class="btn" style="--i:2;transform-origin:49.858% 43.015%" data-name="mic">
           <div class="float">
             <button class="hit" id="micBtn" style="left:39.526%;width:20.664%" aria-label="mic"></button>
+            <div class="mic-loading-spinner" id="micLoadingSpinner" aria-hidden="true"></div>
             <div class="halo"><div class="layer a"></div><div class="layer b"></div></div>
             <div class="layer circle" id="micCircle" style="clip-path:ellipse(7.867% 30.515% at 49.858% 43.015%);transform-origin:49.858% 43.015%"><div class="mic-disc"><svg viewBox="0 0 24 24"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z"/><path d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/></svg></div></div>
             <div class="ripple" id="micRipple" style="left:42.275%;width:15.166%;top:13.603%;height:58.824%"></div>
@@ -524,24 +1047,138 @@
 
 
   <div class="toast" id="toast"></div>
+  <div class="room-menu-sheet" id="roomMenuSheet" role="dialog" aria-modal="true" aria-label="Действия комнаты">
+    <div class="room-menu-card">
+      <button class="room-menu-item primary-action" id="screenShareMenuItem" type="button">
+        <span class="room-menu-icon"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4m-3-9 3-3 3 3"/></svg></span>
+        <span id="screenShareMenuLabel">Демонстрация экрана</span>
+      </button>
+      <button class="room-menu-item" id="manageParticipantsMenuItem" type="button">
+        <span class="room-menu-icon"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20v-1.4A4.6 4.6 0 0 1 7.6 14h2.8a4.6 4.6 0 0 1 4.6 4.6V20"/><path d="m17 9 4 4m0-4-4 4"/></svg></span>
+        <span>Управление участниками</span>
+      </button>
+      <button class="room-menu-item" id="soundMenuItem" type="button">
+        <span class="room-menu-icon"><svg viewBox="0 0 24 24"><path d="M3 10v4h4l5 4V6l-5 4H3Z"/><path d="M16 9a5 5 0 0 1 0 6m2.5-8.5a8.5 8.5 0 0 1 0 11"/></svg></span>
+        <span>Звук и устройства</span>
+      </button>
+      <div class="room-menu-separator"></div>
+      <button class="room-menu-item danger" id="leaveMenuItem" type="button">
+        <span class="room-menu-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m0-6-6 6"/></svg></span>
+        <span>Покинуть комнату</span>
+      </button>
+    </div>
+  </div>
+  <div class="audio-settings-sheet" id="audioSettingsSheet" role="dialog" aria-modal="true" aria-label="Настройки звука">
+    <div class="audio-settings-card">
+      <div class="audio-settings-head">
+        <div class="audio-settings-title">Звук и устройства</div>
+        <button class="audio-settings-close" id="audioSettingsClose" aria-label="Закрыть">×</button>
+      </div>
+      <section class="audio-device-group">
+        <div class="audio-settings-label">Микрофон</div>
+        <div class="audio-device-options" id="microphoneSelect" role="group" aria-label="Выбор микрофона"></div>
+      </section>
+      <section class="audio-device-group">
+        <div class="audio-settings-label">Вывод звука</div>
+        <div class="audio-device-options" id="speakerSelect" role="group" aria-label="Выбор аудиовыхода"></div>
+      </section>
+      <div class="audio-settings-note" id="audioDeviceNote">Доступные устройства отображаются сразу.</div>
+    </div>
+  </div>
+  <div class="participant-volume-sheet" id="participantVolumeSheet" role="dialog" aria-modal="true" aria-label="Громкость участника">
+    <div class="participant-volume-card">
+      <div class="participant-volume-head"><span>Громкость</span><button class="participant-volume-close" id="participantVolumeClose" type="button" aria-label="Закрыть">×</button></div>
+      <div class="participant-volume-person"><div class="participant-volume-avatar" id="participantVolumeAvatar"></div><div class="participant-volume-name" id="participantVolumeName">Участник</div><div class="participant-volume-value" id="participantVolumeValue">100%</div></div>
+      <input class="participant-volume-slider" id="participantVolumeSlider" type="range" min="0" max="100" step="1" value="100" aria-label="Громкость участника">
+      <button class="participant-profile-action" id="participantVolumeProfile" type="button">Перейти в профиль</button>
+    </div>
+  </div>
+  <div class="profile-sheet" id="profileSheet" role="dialog" aria-modal="true" aria-label="Профиль участника">
+    <div class="profile-card">
+      <button class="profile-close" id="profileClose" aria-label="Закрыть">×</button>
+      <div class="profile-avatar" id="profileAvatar"></div>
+      <div class="profile-name" id="profileName"></div>
+      <div class="profile-username" id="profileUsername"></div>
+      <button class="profile-open" id="profileOpenTelegram">Открыть в Telegram</button>
+    </div>
+  </div>
 
   <script>
     // ====================== Telegram WebApp ======================
     const tg = window.Telegram?.WebApp;
+    // Telegram iOS can expose launch data in the URL before/without the JS bridge.
+    // Keep the signed initData intact: the Worker verifies its original query string.
+    const launchQuery = new URLSearchParams(window.location.search);
+    const launchHash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const telegramInitData = tg?.initData
+      || launchQuery.get('tgWebAppData')
+      || launchHash.get('tgWebAppData')
+      || '';
+    const telegramInitParams = new URLSearchParams(telegramInitData);
+    let telegramLaunchUser = tg?.initDataUnsafe?.user || null;
+    if (!telegramLaunchUser) {
+      try {
+        const rawUser = telegramInitParams.get('user');
+        if (rawUser) telegramLaunchUser = JSON.parse(rawUser);
+      } catch (error) {}
+    }
+    function getTelegramStartParam() {
+      return tg?.initDataUnsafe?.start_param
+        || launchQuery.get('tgWebAppStartParam')
+        || launchQuery.get('startapp')
+        || launchHash.get('tgWebAppStartParam')
+        || launchHash.get('startapp')
+        || telegramInitParams.get('start_param');
+    }
+    window.addEventListener('error', (event) => {
+      const message = event?.message || 'Ошибка запуска приложения';
+      const toast = document.getElementById('toast');
+      if (toast) {
+        toast.textContent = 'Ошибка приложения: ' + message;
+        toast.classList.add('show');
+      }
+    });
+    window.addEventListener('unhandledrejection', (event) => {
+      const message = event?.reason instanceof Error ? event.reason.message : 'Не удалось выполнить запрос';
+      const toast = document.getElementById('toast');
+      if (toast) {
+        toast.textContent = 'Ошибка приложения: ' + message;
+        toast.classList.add('show');
+      }
+    });
     if (tg) {
-      tg.ready();
-      tg.expand();
-      tg.setHeaderColor('#000000');
-      tg.setBackgroundColor('#000000');
-      // Optional: disable vertical swipes if needed
-      // tg.disableVerticalSwipes();
+      // Never let an unsupported Telegram bridge method abort the entire page.
+      try { tg.ready(); } catch (error) { console.warn('Telegram ready failed', error); }
+      try { tg.expand(); } catch (error) { console.warn('Telegram expand failed', error); }
+      try { tg.setHeaderColor('#000000'); } catch (error) {}
+      try { tg.setBackgroundColor('#000000'); } catch (error) {}
     }
 
     // ====================== State ======================
     let isMuted = true;
+    let isMicToggling = false;
     let isVideoOn = false;
-    let isSoundOn = true;
+    let isVideoToggling = false;
+    let selectedMicDeviceId = '';
+    let selectedSpeakerDeviceId = '';
+    let availableAudioInputs = [];
+    let availableAudioOutputs = [];
     let participantCount = 1;
+    let liveRoom = null;
+    let livekitModule = null;
+    let roomSessionToken = null;
+    let heartbeatTimer = null;
+    let reconnectTimer = null;
+    let reconnectAttempts = 0;
+    let isLeaving = false;
+    let isConnecting = false;
+    let sendRoomHeartbeat = null;
+    let canManageRoom = false;
+    let kickMode = false;
+    const apiBase = (document.querySelector('meta[name="voice-rooms-api"]')?.content || window.VOICE_ROOMS_API || window.location.origin).replace(/\/+$/, '');
+    const remoteNodes = new Map();
+    const participantProfiles = new Map();
+    let activeRoomId = null;
 
     // ====================== Helpers ======================
     function showToast(text, duration = 1800) {
@@ -549,6 +1186,19 @@
       toast.textContent = text;
       toast.classList.add('show');
       setTimeout(() => toast.classList.remove('show'), duration);
+    }
+
+    function haptic() {
+      try { tg?.HapticFeedback?.impactOccurred('light'); } catch (error) {}
+    }
+
+    function anim(name, className) {
+      const element = document.getElementById(name + 'Circle');
+      if (!element) return;
+      element.classList.remove(className);
+      void element.offsetWidth;
+      element.classList.add(className);
+      window.setTimeout(() => element.classList.remove(className), 650);
     }
 
     function animateIcon(btn) {
@@ -580,23 +1230,18 @@
     }
 
     // ====================== Load user from Telegram ======================
-    function loadUser() {
+    async function loadUser() {
       let name = 'Вы';
-      let avatarUrl = null;
       let initial = 'В';
+      let telegramUser = null;
 
-      if (tg && tg.initDataUnsafe && tg.initDataUnsafe.user) {
-        const user = tg.initDataUnsafe.user;
-        name = user.first_name || 'Вы';
-        if (user.last_name) name += ' ' + user.last_name;
+      if (telegramLaunchUser) {
+        telegramUser = telegramLaunchUser;
+        name = telegramUser.first_name || 'Вы';
+        if (telegramUser.last_name) name += ' ' + telegramUser.last_name;
         initial = getInitials(name);
-
-        // Telegram doesn't give photo_url in initData for privacy,
-        // but if you have bot API you can fetch it later.
-        // For demo we use initial.
       }
 
-      // Allow override via URL params (for testing outside Telegram)
       const params = new URLSearchParams(window.location.search);
       if (params.get('name')) {
         name = params.get('name');
@@ -607,146 +1252,803 @@
       }
 
       document.getElementById('userName').textContent = name;
-      document.getElementById('userAvatar').textContent = initial;
+      const avatar = document.getElementById('userAvatar');
+      avatar.textContent = initial;
 
-      // If you later get photo_url from your backend:
-      // document.getElementById('userAvatar').innerHTML = `<img src="${avatarUrl}" alt="">`;
+      const setAvatar = (url) => {
+        if (!url) return;
+        const image = document.createElement('img');
+        image.alt = '';
+        image.referrerPolicy = 'no-referrer';
+        image.onload = () => avatar.replaceChildren(image);
+        image.onerror = () => { avatar.replaceChildren(); avatar.textContent = initial; };
+        image.src = url;
+      };
+
+      if (telegramUser?.photo_url) {
+        setAvatar(telegramUser.photo_url);
+        return;
+      }
+
+      if (telegramInitData) {
+        try {
+          const response = await fetch(apiBase + '/api/profile-photo', {
+            method: 'POST',
+            headers: { 'X-Telegram-Init-Data': telegramInitData }
+          });
+          if (!response.ok) return;
+          const imageBlob = await response.blob();
+          if (!imageBlob.type.startsWith('image/')) return;
+          const objectUrl = URL.createObjectURL(imageBlob);
+          setAvatar(objectUrl);
+        } catch (error) {}
+      }
     }
 
-    // ====================== Elements ======================
+    // ====================== LiveKit room connection ======================
     const bar = document.getElementById('bar');
     const userMuteIcon = document.getElementById('userMuteIcon');
     const userAvatar = document.getElementById('userAvatar');
     const selfVideo = document.getElementById('selfVideo');
+    const remoteParticipantsEl = document.getElementById('remoteParticipants');
 
-    let micStream = null, camStream = null;
-    let audioCtx = null, analyser = null, meterRaf = null;
+    const MIC_PATHS = '<path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z"/>' +
+      '<path d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/>';
 
-    
-    // button animations (pop / bob / nudge / shake + ripple)
-    function anim(name, cls) {
-      const c = document.getElementById(name + 'Circle');
-      if (c) {
-        c.classList.remove('a-pop', 'a-bob', 'a-nudge', 'a-shake');
-        void c.offsetWidth;
-        c.classList.add(cls);
-        setTimeout(() => c.classList.remove(cls), 600);
-      }
-      const r = document.getElementById(name + 'Ripple');
-      if (r) { r.classList.remove('go'); void r.offsetWidth; r.classList.add('go'); }
+    function setMicIcon(element, enabled) {
+      if (!element) return;
+      element.innerHTML = enabled
+        ? '<svg viewBox="0 0 24 24" fill="#8e8e93">' + MIC_PATHS + '</svg>'
+        : '<svg viewBox="0 0 24 24" fill="#fff">' + MIC_PATHS + '<line x1="3" y1="3" x2="21" y2="21" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg>';
+      if (!enabled) element.classList.remove('is-speaking');
+      element.setAttribute('aria-label', enabled ? 'Микрофон включён' : 'Микрофон выключен');
+      element.title = enabled ? 'Микрофон включён' : 'Микрофон выключен';
     }
-
-    function haptic() {
-      try { tg?.HapticFeedback?.impactOccurred('light'); } catch (e) {}
-      try { navigator.vibrate && navigator.vibrate(10); } catch (e) {}
-    }
-
-    const MIC_PATHS = `
-      <path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z"/>
-      <path d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/>`;
 
     function updateMicUI() {
       bar.classList.toggle('mic-on', !isMuted);
-      userMuteIcon.innerHTML = isMuted
-        ? `<svg viewBox="0 0 24 24" fill="#fff">${MIC_PATHS}<line x1="3" y1="3" x2="21" y2="21" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg>`
-        : `<svg viewBox="0 0 24 24" fill="#8e8e93">${MIC_PATHS}</svg>`;
-      if (isMuted) { userAvatar.classList.remove('speaking'); bar.style.setProperty('--lvl', 1); }
+      setMicIcon(userMuteIcon, !isMuted);
+      if (isMuted) userAvatar.classList.remove('speaking');
     }
 
-    // ====================== Mic (real capture + level meter) ======================
-    function startMeter() {
-      try {
-        audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-        const src = audioCtx.createMediaStreamSource(micStream);
-        analyser = audioCtx.createAnalyser();
-        analyser.fftSize = 512;
-        src.connect(analyser);
-        const data = new Uint8Array(analyser.fftSize);
-        const tick = () => {
-          analyser.getByteTimeDomainData(data);
-          let sum = 0;
-          for (let i = 0; i < data.length; i++) { const v = (data[i] - 128) / 128; sum += v * v; }
-          const rms = Math.sqrt(sum / data.length);
-          userAvatar.classList.toggle('speaking', !isMuted && rms > 0.04);
-          bar.style.setProperty('--lvl', isMuted ? 1 : (1 + Math.min(rms * 2.2, 0.12)).toFixed(3));
-          meterRaf = requestAnimationFrame(tick);
-        };
-        tick();
-      } catch (e) { /* meter is optional */ }
+    function setVideoUI() {
+      bar.classList.toggle('video-on', isVideoOn);
+      selfVideo.classList.toggle('show', isVideoOn);
+      selfVideo.muted = true;
+      selfVideo.autoplay = true;
+      selfVideo.playsInline = true;
     }
 
-    async function ensureMic() {
-      if (micStream) return true;
+    function attachLocalCameraPreview(track) {
+      if (!track || track.kind !== 'video') return;
+      track.attach(selfVideo);
+      selfVideo.play?.().catch(() => {});
+    }
+
+    function detachLocalCameraPreview(track) {
+      if (track) track.detach(selfVideo);
+      else {
+        selfVideo.pause?.();
+        selfVideo.srcObject = null;
+      }
+    }
+
+    // A user gesture can unlock playback for remote videos in iOS Safari/WebView.
+    document.addEventListener('click', () => {
+      document.querySelectorAll('video.remote-video').forEach(video => {
+        if (video.paused) video.play?.().catch(() => {});
+      });
+    });
+
+    function updateParticipantCount() {
+      const el = document.getElementById('participantCount');
+      const n = participantCount;
+      let word = 'участник';
+      if (n % 10 === 1 && n % 100 !== 11) word = 'участник';
+      else if ([2,3,4].includes(n % 10) && ![12,13,14].includes(n % 100)) word = 'участника';
+      else word = 'участников';
+      el.textContent = n + ' ' + word;
+    }
+
+    let activeProfile = null;
+
+    function openTelegramProfile(profile) {
+      if (!profile?.userId) return;
+      if (profile.username) {
+        const url = 'https://t.me/' + encodeURIComponent(profile.username);
+        if (tg?.openTelegramLink) tg.openTelegramLink(url);
+        else window.open(url, '_blank', 'noopener');
+        return;
+      }
+      const deepLink = 'tg://user?id=' + encodeURIComponent(profile.userId);
+      window.location.href = deepLink;
+    }
+
+    function openParticipantProfile(profile) {
+      if (!profile?.userId) return;
+      activeProfile = profile;
+      const avatar = document.getElementById('profileAvatar');
+      avatar.textContent = getInitials(profile.displayName || 'Участник');
+      avatar.replaceChildren(document.createTextNode(getInitials(profile.displayName || 'Участник')));
+      if (profile.photoUrl) {
+        const image = document.createElement('img');
+        image.alt = '';
+        image.referrerPolicy = 'no-referrer';
+        image.onload = () => { if (activeProfile === profile) avatar.replaceChildren(image); };
+        image.src = profile.photoUrl;
+      }
+      document.getElementById('profileName').textContent = profile.displayName || 'Участник';
+      document.getElementById('profileUsername').textContent = profile.username ? '@' + profile.username : 'Пользователь Telegram';
+      document.getElementById('profileSheet').classList.add('show');
+    }
+
+    function closeParticipantProfile() {
+      document.getElementById('profileSheet').classList.remove('show');
+      activeProfile = null;
+    }
+
+    document.getElementById('profileClose').addEventListener('click', closeParticipantProfile);
+    document.getElementById('profileSheet').addEventListener('click', event => {
+      if (event.target.id === 'profileSheet') closeParticipantProfile();
+    });
+    document.getElementById('profileOpenTelegram').addEventListener('click', () => {
+      if (activeProfile) openTelegramProfile(activeProfile);
+    });
+
+    function applyParticipantProfile(profile, force = false) {
+      if (!profile?.userId) return;
+      const id = String(profile.userId);
+      const previous = participantProfiles.get(id);
+      const isNew = !previous;
+      const nameChanged = force || isNew || previous.displayName !== profile.displayName;
+      const micChanged = force || isNew || previous.micEnabled !== profile.micEnabled;
+      const photoChanged = force || isNew || previous.photoUrl !== profile.photoUrl;
+      participantProfiles.set(id, profile);
+      const item = remoteNodes.get(id);
+      if (!item) return;
+
+      if (nameChanged) {
+        const name = item.card.querySelector('.participant-name');
+        if (name && profile.displayName) name.textContent = profile.displayName;
+      }
+
+      if (micChanged) {
+        setMicIcon(
+          item.card.querySelector('.participant-mic-icon'),
+          profile.micEnabled === 1 || profile.micEnabled === true
+        );
+      }
+
+      if (photoChanged || (nameChanged && !profile.photoUrl)) {
+        const avatar = item.card.querySelector('.avatar');
+        if (avatar) {
+          avatar.dataset.userId = id;
+          avatar.replaceChildren();
+          avatar.textContent = getInitials(profile.displayName || 'Участник');
+          if (profile.photoUrl) {
+            const image = document.createElement('img');
+            image.alt = '';
+            image.referrerPolicy = 'no-referrer';
+            image.onload = () => {
+              if (avatar.isConnected && avatar.dataset.userId === id) avatar.replaceChildren(image);
+            };
+            image.onerror = () => {};
+            image.src = profile.photoUrl;
+          }
+        }
+      }
+      item.card.querySelector('.participant-name')?.setAttribute('role', 'button');
+    }
+
+    function syncParticipantProfiles(profiles) {
+      if (!Array.isArray(profiles)) return;
+      const activeIds = new Set(profiles.map(profile => String(profile.userId)));
+      profiles.forEach(applyParticipantProfile);
+      for (const id of remoteNodes.keys()) {
+        if (!activeIds.has(id)) {
+          participantProfiles.delete(id);
+          const item = remoteNodes.get(id);
+          if (item) item.card.remove();
+          remoteNodes.delete(id);
+        }
+      }
+      for (const id of participantProfiles.keys()) {
+        if (!activeIds.has(id)) participantProfiles.delete(id);
+      }
+      participantCount = profiles.length;
+      updateParticipantCount();
+    }
+
+    function renderRemoteParticipant(participant) {
+      const id = String(participant.identity);
+      const profile = participantProfiles.get(id);
+      const displayName = profile?.displayName || participant.name || 'Участник';
+      if (remoteNodes.has(id)) {
+        const existing = remoteNodes.get(id);
+        existing.card.querySelector('.remote-participant')?.classList.remove('is-reconnecting');
+        existing.card.querySelector('.participant-status')?.remove();
+        const name = existing.card.querySelector('.participant-name');
+        if (name && name.textContent !== displayName) name.textContent = displayName;
+        setMicIcon(existing.card.querySelector('.participant-mic-icon'), profile?.micEnabled === 1 || profile?.micEnabled === true);
+        if (profile) applyParticipantProfile(profile);
+        return existing;
+      }
+
+      const row = document.createElement('div');
+      row.className = 'remote-participant';
+      row.dataset.participantId = id;
+
+      const avatar = document.createElement('div');
+      avatar.className = 'avatar';
+      avatar.dataset.userId = id;
+      avatar.textContent = getInitials(displayName);
+
+      const info = document.createElement('div');
+      info.className = 'participant-info';
+      const name = document.createElement('div');
+      name.className = 'participant-name';
+      name.textContent = displayName;
+      info.appendChild(name);
+      const micIcon = document.createElement('div');
+      micIcon.className = 'mute-icon participant-mic-icon';
+      setMicIcon(micIcon, profile?.micEnabled === 1 || profile?.micEnabled === true);
+
+      const videoWrap = document.createElement('div');
+      videoWrap.className = 'remote-video-wrap';
+      const card = document.createElement('div');
+      card.className = 'remote-participant-card';
+      card.dataset.participantId = id;
+      card.appendChild(row);
+      card.appendChild(videoWrap);
+      row.appendChild(avatar);
+      row.appendChild(info);
+      row.appendChild(micIcon);
+      const kickButton = document.createElement('button');
+      kickButton.type = 'button';
+      kickButton.className = 'kick-participant';
+      kickButton.setAttribute('aria-label', 'Выгнать участника');
+      kickButton.textContent = '−';
+      kickButton.addEventListener('click', event => {
+        event.stopPropagation();
+        kickParticipant(id, displayName);
+      });
+      row.appendChild(kickButton);
+      remoteParticipantsEl.appendChild(card);
+      remoteNodes.set(id, { card, videoWrap });
+      if (profile) applyParticipantProfile(profile, true);
+      return { card, videoWrap };
+    }
+
+    remoteParticipantsEl.addEventListener('click', event => {
+      if (Date.now() < suppressParticipantClickUntil) { event.preventDefault(); event.stopPropagation(); return; }
+      const row = event.target.closest('.remote-participant');
+      if (!row) return;
+      const card = row.closest('.remote-participant-card');
+      const id = String(row.dataset.participantId || '');
+      if (card?.classList.contains('is-screen-sharing')) {
+        card.classList.toggle('screen-share-focus');
+        haptic();
+        return;
+      }
+      if (event.target.closest('button')) return;
+      openParticipantVolume(id);
+    });
+
+    function markRemoteParticipantReconnecting(identity) {
+      const item = remoteNodes.get(String(identity));
+      if (!item) return;
+      item.card.querySelector('.remote-participant')?.classList.add('is-reconnecting');
+      const info = item.card.querySelector('.participant-info');
+      if (info && !info.querySelector('.participant-status')) {
+        const status = document.createElement('div');
+        status.className = 'participant-status';
+        status.textContent = 'Переподключение…';
+        info.appendChild(status);
+      }
+    }
+
+    function scheduleRoomReconnect() {
+      if (isLeaving || reconnectTimer) return;
+      if (reconnectAttempts >= 8) {
+        showToast('Не удалось восстановить соединение. Нажмите «Выйти» и подключитесь снова.', 4500);
+        return;
+      }
+      const delay = Math.min(15000, 1000 * (2 ** reconnectAttempts));
+      reconnectAttempts += 1;
+      reconnectTimer = window.setTimeout(() => {
+        reconnectTimer = null;
+        if (!isLeaving && !liveRoom) connectToRoom();
+      }, delay);
+    }
+
+    function bindLiveKitEvents(room, RoomEvent, Track) {
+      room.on(RoomEvent.ParticipantConnected, participant => {
+        renderRemoteParticipant(participant);
+        participantCount = room.remoteParticipants.size + 1;
+        updateParticipantCount();
+      });
+      room.on(RoomEvent.ParticipantDisconnected, participant => {
+        const id = String(participant.identity);
+        const item = remoteNodes.get(id);
+        if (item) item.card.remove();
+        remoteNodes.delete(id);
+        participantProfiles.delete(id);
+        if (activeScreenShareParticipantId === id) clearScreenShareViewer(null, participant);
+        // LiveKit already removed the participant from remoteParticipants here.
+        participantCount = room.remoteParticipants.size + 1;
+        updateParticipantCount();
+      });
+      room.on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
+        const item = renderRemoteParticipant(participant);
+        let element;
+        if (track.kind === Track.Kind.Audio) {
+          element = track.attach();
+          element.className = 'remote-audio';
+          element.autoplay = true;
+          element.playsInline = true;
+          const participantId = String(participant.identity);
+          track.setVolume(participantVolumes.get(participantId) ?? 1);
+          document.body.appendChild(element);
+          remoteAudioTracks.set(track, { element, participantId });
+          if (selectedSpeakerDeviceId && supportsOutputSelection) {
+            element.setSinkId(selectedSpeakerDeviceId).catch(() => {});
+          }
+          element.play?.().catch(() => showToast('Нажмите на экран, чтобы включить звук'));
+        } else if (track.kind === Track.Kind.Video) {
+          if (publication.source === Track.Source.ScreenShare) {
+            attachScreenShareViewer(track, participant, item);
+          } else {
+            element.className = 'remote-video';
+            element.autoplay = true;
+            element.playsInline = true;
+            element.muted = true;
+            item.videoWrap.appendChild(element);
+            element.play?.().catch(() => {});
+          }
+        }
+      });
+      room.on(RoomEvent.TrackUnsubscribed, (track, publication, participant) => {
+        if (publication?.source === Track.Source.ScreenShare) clearScreenShareViewer(track, participant);
+        if (track.kind === Track.Kind.Audio) {
+          const playback = remoteAudioTracks.get(track);
+          if (playback) {
+            track.detach(playback.element);
+            playback.element.pause();
+            playback.element.srcObject = null;
+            playback.element.remove();
+            remoteAudioTracks.delete(track);
+          }
+        }
+        track.detach().forEach(element => element.remove());
+      });
+      room.on(RoomEvent.LocalTrackPublished, (publication) => {
+        if (publication.source === Track.Source.Camera && isVideoOn) {
+          attachLocalCameraPreview(publication.track);
+          setVideoUI();
+        }
+      });
+      room.on(RoomEvent.LocalTrackUnpublished, (publication) => {
+        if (publication.source === Track.Source.Camera) {
+          detachLocalCameraPreview(publication.track);
+          isVideoOn = false;
+          setVideoUI();
+        }
+        if (publication.source === Track.Source.ScreenShare) setScreenShareMenuState(false);
+      });
+      room.on(RoomEvent.ActiveSpeakersChanged, speakers => {
+        const activeIds = new Set(speakers.map(participant => String(participant.identity)));
+        const localId = String(telegramLaunchUser?.id || '');
+        const localIsSpeaking = !isMuted && activeIds.has(localId);
+        userAvatar.classList.toggle('speaking', localIsSpeaking);
+        userMuteIcon.classList.toggle('is-speaking', localIsSpeaking);
+        for (const [identity, item] of remoteNodes) {
+          const isSpeaking = activeIds.has(identity);
+          item.card.querySelector('.avatar')?.classList.toggle('speaking', isSpeaking);
+          item.card.querySelector('.participant-mic-icon')?.classList.toggle('is-speaking', isSpeaking);
+        }
+      });
+      room.on(RoomEvent.Reconnecting, () => {
+        if (!isLeaving) showToast('Восстанавливаем соединение…', 2500);
+      });
+      room.on(RoomEvent.Reconnected, () => {
+        if (reconnectTimer) window.clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+        reconnectAttempts = 0;
+        showToast('Соединение восстановлено');
+        room.remoteParticipants.forEach(renderRemoteParticipant);
+        const cameraPublication = room.localParticipant.getTrackPublication(Track.Source.Camera);
+        if (isVideoOn && cameraPublication?.track) attachLocalCameraPreview(cameraPublication.track);
+      });
+      room.on(RoomEvent.Disconnected, () => {
+        if (isLeaving) return;
+        if (liveRoom === room) liveRoom = null;
+        showToast('Связь прервалась. Переподключаемся…', 3000);
+        scheduleRoomReconnect();
+      });
+    }
+
+    async function connectToRoom() {
+      if (isConnecting || liveRoom || isLeaving) return;
+      isConnecting = true;
+      const initData = telegramInitData;
+      const startParam = getTelegramStartParam();
+      const match = typeof startParam === 'string' ? startParam.match(/^vr_([a-f0-9]{32})$/) : null;
+      if (!initData || !match) {
+        isConnecting = false;
+        showToast('Откройте комнату кнопкой из Telegram-группы', 3500);
+        return;
+      }
+      bar.classList.add('is-connecting');
+      const hadSessionBeforeConnect = Boolean(roomSessionToken);
+      let joinResponseStatus = 0;
       try {
-        micStream = await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: true }
+        const roomId = match[1];
+        activeRoomId = roomId;
+        const response = await fetch(apiBase + '/api/rooms/' + roomId + '/join', {
+          method: 'POST',
+          headers: { 'X-Telegram-Init-Data': initData }
         });
-        startMeter();
-        return true;
-      } catch (e) {
-        showToast('Нет доступа к микрофону');
-        return false;
+        joinResponseStatus = response.status;
+        const payload = await response.json();
+        if (!response.ok) {
+          if (payload.error === 'ROOM_FULL') throw new Error('В комнате уже 4 участника');
+          if (payload.error === 'ROOM_BANNED') throw new Error('Создатель удалил вас из этой комнаты. Повторный вход запрещён.');
+          if (payload.error === 'ROOM_CLOSED') throw new Error('Комната уже закрыта');
+          throw new Error(payload.message || payload.error || 'Не удалось войти в комнату');
+        }
+        roomSessionToken = payload.sessionToken;
+        canManageRoom = payload.canKick === true;
+        syncParticipantProfiles(payload.participants);
+        livekitModule = await import('https://cdn.jsdelivr.net/npm/livekit-client@2.20.1/dist/livekit-client.esm.mjs');
+        const { Room, RoomEvent, Track } = livekitModule;
+        liveRoom = new Room({ adaptiveStream: true, dynacast: true });
+        bindLiveKitEvents(liveRoom, RoomEvent, Track);
+        await liveRoom.connect(payload.serverUrl, payload.token, { autoSubscribe: true });
+        reconnectAttempts = 0;
+        participantCount = liveRoom.remoteParticipants.size + 1;
+        updateParticipantCount();
+        liveRoom.remoteParticipants.forEach(renderRemoteParticipant);
+        showToast('Вы подключены к комнате');
+
+        let heartbeatInFlight = false;
+        const sendHeartbeat = async () => {
+          if (isLeaving || heartbeatInFlight || !roomSessionToken) return;
+          heartbeatInFlight = true;
+          try {
+            const beat = await fetch(apiBase + '/api/rooms/' + roomId + '/heartbeat', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'X-Room-Session': roomSessionToken },
+              body: JSON.stringify({ micEnabled: !isMuted })
+            });
+            if (beat.ok) {
+              const beatPayload = await beat.json();
+              syncParticipantProfiles(beatPayload.participants);
+            } else {
+              const beatPayload = await beat.json().catch(() => ({}));
+              const sessionIsInvalid = [401, 403, 404, 410].includes(beat.status) || beatPayload.error === 'NOT_IN_ROOM';
+              if (sessionIsInvalid) {
+                showToast(beatPayload.error === 'ROOM_BANNED'
+                  ? 'Вас удалили из этой комнаты. Повторный вход запрещён.'
+                  : 'Сессия комнаты завершена');
+                await leaveRoom(false);
+              }
+              // Transient 5xx/429 responses do not evict a participant.
+            }
+          } catch (error) {
+            // A temporary network failure must not evict an otherwise active participant.
+          } finally {
+            heartbeatInFlight = false;
+          }
+        };
+        sendRoomHeartbeat = sendHeartbeat;
+        if (heartbeatTimer) window.clearInterval(heartbeatTimer);
+        heartbeatTimer = window.setInterval(sendHeartbeat, 5000);
+        sendHeartbeat();
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') sendHeartbeat();
+        });
+        window.addEventListener('pageshow', () => sendHeartbeat());
+      } catch (error) {
+        if (liveRoom) { try { await liveRoom.disconnect(); } catch (disconnectError) {} liveRoom = null; }
+        if (!hadSessionBeforeConnect && roomSessionToken && match) {
+          fetch(apiBase + '/api/rooms/' + match[1] + '/leave', { method: 'POST', headers: { 'X-Room-Session': roomSessionToken }, keepalive: true }).catch(() => {});
+          roomSessionToken = null;
+        }
+        showToast(error instanceof Error ? error.message : 'Не удалось подключиться', 3500);
+        if (hadSessionBeforeConnect && (joinResponseStatus === 0 || joinResponseStatus === 200 || joinResponseStatus === 429 || joinResponseStatus >= 500)) scheduleRoomReconnect();
+      } finally {
+        isConnecting = false;
+        bar.classList.remove('is-connecting');
       }
     }
 
     document.getElementById('micBtn').addEventListener('click', async () => {
       haptic(); anim('mic', 'a-pop');
-      if (isMuted) {
-        if (!(await ensureMic())) return;
-        micStream.getAudioTracks().forEach(t => t.enabled = true);
-        if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
-        isMuted = false;
-      } else {
-        micStream?.getAudioTracks().forEach(t => t.enabled = false);
-        isMuted = true;
-      }
+      if (!liveRoom) { showToast('Подключение к комнате ещё не готово'); return; }
+      if (isMicToggling) return;
+      isMicToggling = true;
+      const previousMuted = isMuted;
+      isMuted = !previousMuted;
       updateMicUI();
-      showToast(isMuted ? 'Микрофон выключен' : 'Микрофон включён');
+      try {
+        if (!isMuted) {
+          // Resume remote playback directly from the user's tap (important on iOS).
+          document.querySelectorAll('audio.remote-audio').forEach(el => el.play?.().catch(() => {}));
+        }
+        await liveRoom.localParticipant.setMicrophoneEnabled(
+          !isMuted,
+          !isMuted && selectedMicDeviceId ? { deviceId: selectedMicDeviceId } : undefined
+        );
+        // On some mobile WebViews, adding the local microphone track can interrupt
+        // rendering of an already subscribed remote screen-share video element.
+        if (!isMuted) recoverScreenSharePlayback();
+        sendRoomHeartbeat?.();
+        showToast(isMuted ? 'Микрофон выключен' : 'Микрофон включён');
+      } catch (error) {
+        isMuted = previousMuted;
+        updateMicUI();
+        showToast('Не удалось изменить состояние микрофона');
+      } finally {
+        isMicToggling = false;
+      }
     });
-
-    // ====================== Video (real camera preview) ======================
-    function setVideoUI() {
-      bar.classList.toggle('video-on', isVideoOn);
-      selfVideo.classList.toggle('show', isVideoOn);
-    }
 
     document.getElementById('videoBtn').addEventListener('click', async () => {
       haptic(); anim('video', 'a-pop');
-      if (!isVideoOn) {
-        try {
-          camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
-          selfVideo.srcObject = camStream;
-          isVideoOn = true;
-        } catch (e) {
-          showToast('Нет доступа к камере');
-          return;
-        }
-      } else {
-        camStream?.getTracks().forEach(t => t.stop());
-        camStream = null;
-        selfVideo.srcObject = null;
-        isVideoOn = false;
-      }
+      if (!liveRoom) { showToast('Подключение к комнате ещё не готово'); return; }
+      if (isVideoToggling) return;
+      isVideoToggling = true;
+      const previousVideoState = isVideoOn;
+      const nextVideoState = !previousVideoState;
+      isVideoOn = nextVideoState;
       setVideoUI();
-      showToast(isVideoOn ? 'Камера включена' : 'Камера выключена');
+      try {
+        await liveRoom.localParticipant.setCameraEnabled(nextVideoState);
+        const publication = liveRoom.localParticipant.getTrackPublication(livekitModule.Track.Source.Camera);
+        if (nextVideoState && publication?.track) attachLocalCameraPreview(publication.track);
+        else if (!nextVideoState) detachLocalCameraPreview(publication?.track);
+        setVideoUI();
+        showToast(nextVideoState ? 'Камера включена' : 'Камера выключена');
+      } catch (error) {
+        isVideoOn = previousVideoState;
+        setVideoUI();
+        showToast(nextVideoState ? 'Не удалось включить камеру' : 'Не удалось выключить камеру');
+      } finally {
+        isVideoToggling = false;
+      }
     });
 
-    // ====================== Sound (output mute) ======================
-    function applySound() {
-      bar.classList.toggle('sound-off', !isSoundOn);
-      // every remote audio/video element on the page follows this switch
-      document.querySelectorAll('audio, video').forEach(el => {
-        if (el !== selfVideo) el.muted = !isSoundOn;
-      });
-      if (audioCtx) { isSoundOn ? audioCtx.resume() : null; }
+    // ====================== Audio devices ======================
+    const audioSettingsSheet = document.getElementById('audioSettingsSheet');
+    const microphoneSelect = document.getElementById('microphoneSelect');
+    const speakerSelect = document.getElementById('speakerSelect');
+    const audioDeviceNote = document.getElementById('audioDeviceNote');
+    const participantVolumeSheet = document.getElementById('participantVolumeSheet');
+    const participantVolumeSlider = document.getElementById('participantVolumeSlider');
+    const participantVolumeValue = document.getElementById('participantVolumeValue');
+    const participantVolumeName = document.getElementById('participantVolumeName');
+    const participantVolumeAvatar = document.getElementById('participantVolumeAvatar');
+    const participantVolumes = new Map();
+    const remoteAudioTracks = new Map();
+    let activeVolumeParticipantId = null;
+    let participantPressTimer = null;
+    let suppressParticipantClickUntil = 0;
+    const supportsOutputSelection = typeof HTMLMediaElement !== 'undefined'
+      && typeof HTMLMediaElement.prototype.setSinkId === 'function';
+
+    function closeAudioSettings() {
+      audioSettingsSheet.classList.remove('show');
     }
 
+    function fillDeviceSelect(container, devices, selectedId, defaultLabel, deviceLabel, kind) {
+      const currentId = selectedId && devices.some(device => device.deviceId === selectedId) ? selectedId : '';
+      container.replaceChildren();
+      const options = [{ id: '', label: defaultLabel }, ...devices.map((device, index) => ({
+        id: device.deviceId, label: device.label
+        ? device.label.replace(/earpiece|receiver/ig, 'Наушник iPhone').replace(/speakerphone|loudspeaker/ig, 'Динамик iPhone')
+        : deviceLabel + ' ' + (index + 1)
+      }))];
+      options.forEach(option => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'audio-device-option' + (option.id === currentId ? ' is-selected' : '');
+        button.dataset.deviceId = option.id;
+        button.dataset.deviceKind = kind;
+        button.setAttribute('aria-pressed', option.id === currentId ? 'true' : 'false');
+        button.innerHTML = '<span class="audio-device-option-name"></span><span class="audio-device-check" aria-hidden="true">✓</span>';
+        button.querySelector('.audio-device-option-name').textContent = option.label;
+        container.appendChild(button);
+      });
+      if (!options.length) {
+        const empty = document.createElement('div');
+        empty.className = 'audio-device-empty';
+        empty.textContent = 'Устройства не найдены';
+        container.appendChild(empty);
+      }
+    }
+
+    async function refreshAudioDevices(requestMicPermission = false) {
+      if (!navigator.mediaDevices?.enumerateDevices) {
+        audioDeviceNote.textContent = 'Этот браузер не предоставляет список аудиоустройств.';
+        microphoneSelect.setAttribute('aria-disabled', 'true');
+        speakerSelect.setAttribute('aria-disabled', 'true');
+        return;
+      }
+
+      let permissionStream = null;
+      try {
+        // On iOS, enumerate while microphone permission is active. Stopping the
+        // temporary stream before enumeration can hide labels/devices in WebKit.
+        if (requestMicPermission && isMuted && navigator.mediaDevices.getUserMedia) {
+          try {
+            permissionStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          } catch (error) {
+            // Continue with the devices the browser is allowed to expose.
+          }
+        }
+
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        availableAudioInputs = devices.filter(device =>
+          device.kind === 'audioinput' && device.deviceId
+        );
+        availableAudioOutputs = devices.filter(device =>
+          device.kind === 'audiooutput' && device.deviceId
+        );
+
+        if (selectedMicDeviceId && !availableAudioInputs.some(device => device.deviceId === selectedMicDeviceId)) {
+          selectedMicDeviceId = '';
+        }
+        if (selectedSpeakerDeviceId && !availableAudioOutputs.some(device => device.deviceId === selectedSpeakerDeviceId)) {
+          selectedSpeakerDeviceId = '';
+        }
+
+        fillDeviceSelect(microphoneSelect, availableAudioInputs, selectedMicDeviceId,
+          'Системный микрофон', 'Микрофон', 'audioinput');
+        fillDeviceSelect(speakerSelect, availableAudioOutputs, selectedSpeakerDeviceId,
+          'Системный выход', 'Динамик', 'audiooutput');
+        speakerSelect.classList.toggle('is-unavailable', !supportsOutputSelection);
+        speakerSelect.setAttribute('aria-disabled', String(!supportsOutputSelection));
+        microphoneSelect.setAttribute('aria-disabled', String(availableAudioInputs.length === 0));
+        if (!supportsOutputSelection || availableAudioOutputs.length === 0) {
+          audioDeviceNote.textContent = 'iOS может не передавать Mini App разговорный наушник как отдельное устройство. Если его нет в списке, выберите аудиомаршрут через Пункт управления iPhone → AirPlay.';
+        } else {
+          audioDeviceNote.textContent = 'Список формируется из подключённых устройств iOS и обновляется при их подключении или отключении.';
+        }
+        microphoneSelect.classList.toggle('is-unavailable', availableAudioInputs.length === 0);
+      } finally {
+        permissionStream?.getTracks().forEach(track => track.stop());
+      }
+    }
+
+    async function openAudioSettings() {
+      haptic();
+      audioSettingsSheet.classList.add('show');
+      try {
+        await refreshAudioDevices(true);
+      } catch (error) {
+        audioDeviceNote.textContent = 'Не удалось получить список устройств. Проверьте разрешение на микрофон.';
+      }
+    }
+
+    document.getElementById('soundBtn').setAttribute('aria-label', 'Настройки звука и устройств');
     document.getElementById('soundBtn').addEventListener('click', () => {
-      haptic(); anim('sound', 'a-bob');
-      isSoundOn = !isSoundOn;
-      applySound();
-      showToast(isSoundOn ? 'Звук включён' : 'Звук выключен');
+      anim('sound', 'a-bob');
+      openAudioSettings();
     });
+    document.getElementById('audioSettingsClose').addEventListener('click', closeAudioSettings);
+    audioSettingsSheet.addEventListener('click', event => {
+      if (event.target === audioSettingsSheet) closeAudioSettings();
+    });
+
+    function openParticipantVolume(id) {
+      const row = remoteParticipantsEl.querySelector('.remote-participant[data-participant-id="' + CSS.escape(id) + '"]');
+      if (!row) return;
+      const name = row.querySelector('.participant-name')?.textContent || 'Участник';
+      const value = Math.round((participantVolumes.get(id) ?? 1) * 100);
+      activeVolumeParticipantId = id;
+      participantVolumeName.textContent = name;
+      participantVolumeValue.textContent = value + '%';
+      participantVolumeSlider.value = String(value);
+      const sourceAvatar = row.querySelector('.avatar');
+      participantVolumeAvatar.replaceChildren();
+      const img = sourceAvatar?.querySelector('img');
+      if (img?.src) { const copy = document.createElement('img'); copy.src = img.src; copy.alt = ''; participantVolumeAvatar.appendChild(copy); }
+      else participantVolumeAvatar.textContent = getInitials(name);
+      participantVolumeSheet.classList.add('show');
+      haptic();
+    }
+    function closeParticipantVolume() { participantVolumeSheet.classList.remove('show'); activeVolumeParticipantId = null; }
+    participantVolumeSlider.addEventListener('input', () => {
+      if (!activeVolumeParticipantId) return;
+      const volume = Math.max(0, Math.min(1, Number(participantVolumeSlider.value) / 100));
+      participantVolumes.set(activeVolumeParticipantId, volume);
+      participantVolumeValue.textContent = Math.round(volume * 100) + '%';
+      remoteAudioTracks.forEach((playback, track) => {
+        if (playback.participantId === activeVolumeParticipantId) track.setVolume(volume);
+      });
+    });
+    document.getElementById('participantVolumeClose').addEventListener('click', closeParticipantVolume);
+    document.getElementById('participantVolumeProfile').addEventListener('click', () => {
+      const profile = activeVolumeParticipantId ? participantProfiles.get(activeVolumeParticipantId) : null;
+      if (!profile) { showToast('Профиль участника недоступен'); return; }
+      closeParticipantVolume();
+      openTelegramProfile(profile);
+    });
+    participantVolumeSheet.addEventListener('click', event => { if (event.target === participantVolumeSheet) closeParticipantVolume(); });
+    document.addEventListener('keydown', event => { if (event.key === 'Escape' && participantVolumeSheet.classList.contains('show')) closeParticipantVolume(); });
+    remoteParticipantsEl.addEventListener('pointerdown', event => {
+      const row = event.target.closest('.remote-participant');
+      if (!row || event.target.closest('button')) return;
+      const id = String(row.dataset.participantId || '');
+      if (!id) return;
+      window.clearTimeout(participantPressTimer);
+      participantPressTimer = window.setTimeout(() => { suppressParticipantClickUntil = Date.now() + 650; openParticipantVolume(id); }, 500);
+    });
+    ['pointerup','pointercancel','pointerleave'].forEach(type => remoteParticipantsEl.addEventListener(type, () => window.clearTimeout(participantPressTimer), true));
+    remoteParticipantsEl.addEventListener('contextmenu', event => { if (event.target.closest('.remote-participant')) event.preventDefault(); });
+
+    async function selectAudioDevice(kind, nextDeviceId) {
+      const isMic = kind === 'audioinput';
+      const container = isMic ? microphoneSelect : speakerSelect;
+      const previousId = isMic ? selectedMicDeviceId : selectedSpeakerDeviceId;
+      try {
+        if (kind === 'audiooutput' && !supportsOutputSelection) {
+          showToast('Выход звука переключается в настройках iPhone');
+          return;
+        }
+        if (liveRoom && isMic && !isMuted) {
+          if (nextDeviceId) await liveRoom.switchActiveDevice('audioinput', nextDeviceId);
+          else if (availableAudioInputs[0]) await liveRoom.switchActiveDevice('audioinput', availableAudioInputs[0].deviceId);
+        } else if (!isMic) {
+          if (!supportsOutputSelection) {
+            showToast('Выберите выход звука в Пункте управления iPhone');
+            return;
+          }
+          if (liveRoom) {
+            await liveRoom.switchActiveDevice('audiooutput', nextDeviceId || '');
+          } else {
+            const audioElements = [...remoteAudioTracks.values()].map(playback => playback.element);
+            await Promise.all(audioElements.map(element => element.setSinkId(nextDeviceId || '')));
+          }
+        }
+        if (isMic) selectedMicDeviceId = nextDeviceId;
+        else selectedSpeakerDeviceId = nextDeviceId;
+        container.querySelectorAll('.audio-device-option').forEach(button => {
+          const selected = button.dataset.deviceId === nextDeviceId;
+          button.classList.toggle('is-selected', selected);
+          button.setAttribute('aria-pressed', String(selected));
+        });
+        showToast(isMic ? 'Микрофон изменён' : 'Звук изменён');
+      } catch (error) {
+        if (isMic) selectedMicDeviceId = previousId;
+        else selectedSpeakerDeviceId = previousId;
+        refreshAudioDevices(false).catch(() => {});
+        showToast(isMic ? 'Не удалось переключить микрофон' : 'Не удалось переключить звук');
+      }
+    }
+    microphoneSelect.addEventListener('click', event => {
+      const button = event.target.closest('.audio-device-option');
+      if (button) selectAudioDevice('audioinput', button.dataset.deviceId || '');
+    });
+    speakerSelect.addEventListener('click', event => {
+      const button = event.target.closest('.audio-device-option');
+      if (button) selectAudioDevice('audiooutput', button.dataset.deviceId || '');
+    });
+
+    const refreshVisibleAudioDevices = () => {
+      if (audioSettingsSheet.classList.contains('show')) {
+        refreshAudioDevices(false).catch(() => {});
+      }
+    };
+    if (navigator.mediaDevices?.addEventListener) {
+      navigator.mediaDevices.addEventListener('devicechange', refreshVisibleAudioDevices);
+    }
+    // iOS WebKit may not dispatch devicechange consistently for Bluetooth
+    // route changes, so refresh again when the Mini App becomes active.
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') refreshVisibleAudioDevices();
+    });
+    window.addEventListener('pageshow', refreshVisibleAudioDevices);
 
     // ====================== Invite / Link ======================
     async function copyInviteLink() {
@@ -771,37 +2073,226 @@
       }
     }
 
-    document.getElementById('inviteBtn').addEventListener('click', copyInviteLink);
     document.getElementById('linkBtn').addEventListener('click', () => { haptic(); anim('link', 'a-nudge'); copyInviteLink(); });
 
     // ====================== Leave ======================
-    function stopAll() {
-      micStream?.getTracks().forEach(t => t.stop()); micStream = null;
-      camStream?.getTracks().forEach(t => t.stop()); camStream = null;
-      selfVideo.srcObject = null;
-      if (meterRaf) cancelAnimationFrame(meterRaf);
-      try { audioCtx?.close(); } catch (e) {}
-      audioCtx = null; analyser = null;
-      isMuted = true; isVideoOn = false; isSoundOn = true;
-      updateMicUI(); setVideoUI(); applySound();
+    async function leaveRoom(closeMiniApp = true) {
+      if (isLeaving) return;
+      isLeaving = true;
+      if (heartbeatTimer) window.clearInterval(heartbeatTimer);
+      sendRoomHeartbeat = null;
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+      const roomId = activeRoomId;
+      if (roomSessionToken && roomId) {
+        try {
+          await fetch(apiBase + '/api/rooms/' + roomId + '/leave', {
+            method: 'POST',
+            headers: { 'X-Room-Session': roomSessionToken },
+            keepalive: true
+          });
+        } catch (error) {}
+        roomSessionToken = null;
+      }
+      if (liveRoom) {
+        try { await liveRoom.disconnect(); } catch (error) {}
+        liveRoom = null;
+      }
+      isMuted = true;
+      isVideoOn = false;
+      setVideoUI();
+      updateMicUI();
+      if (closeMiniApp && tg) tg.close();
+      else if (closeMiniApp && window.history.length > 1) window.history.back();
     }
 
     document.getElementById('leaveBtn').addEventListener('click', () => {
       haptic(); anim('leave', 'a-shake');
       showToast('Выход...');
-      stopAll();
-      setTimeout(() => {
-        if (tg) tg.close();
-        else if (window.history.length > 1) window.history.back();
-        else showToast('Вы вышли из чата');
-      }, 400);
+      leaveRoom(true);
     });
 
-    window.addEventListener('pagehide', stopAll);
+    // Do not leave the room on pagehide: Telegram profile links and app
+    // navigation can trigger it while the user is still an active participant.
+    // A real disconnect is reconciled by the server heartbeat timeout.
 
-    // ====================== Menu / Expand (optional) ======================
-    document.getElementById('menuBtn').addEventListener('click', () => {
-      showToast('Меню (заглушка)');
+    // ====================== Menu / Kick participants ======================
+    async function kickParticipant(targetUserId, displayName) {
+      if (!canManageRoom || !roomSessionToken || !activeRoomId) return;
+      try {
+        const response = await fetch(apiBase + '/api/rooms/' + activeRoomId + '/kick', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Room-Session': roomSessionToken },
+          body: JSON.stringify({ targetUserId })
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          if (payload.error === 'FORBIDDEN') throw new Error('Выгонять участников может только создатель комнаты');
+          if (payload.error === 'ROOM_CLOSED') throw new Error('Комната уже закрыта');
+          throw new Error(payload.message || 'Не удалось выгнать участника');
+        }
+        syncParticipantProfiles(payload.participants);
+        showToast('Участник удалён из комнаты');
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : 'Не удалось выгнать участника', 2600);
+      }
+    }
+
+    const roomMenuSheet = document.getElementById('roomMenuSheet');
+    const manageParticipantsMenuItem = document.getElementById('manageParticipantsMenuItem');
+    const screenShareMenuItem = document.getElementById('screenShareMenuItem');
+    const screenShareMenuLabel = document.getElementById('screenShareMenuLabel');
+    const screenShareViewer = document.createElement('div');
+    screenShareViewer.className = 'screen-share-viewer';
+    screenShareViewer.id = 'screenShareViewer';
+    screenShareViewer.setAttribute('aria-label', 'Демонстрация экрана');
+    screenShareViewer.innerHTML = '<video id="screenShareVideo" autoplay playsinline muted></video><div class="screen-share-caption"><span id="screenShareCaptionText">Демонстрация экрана</span><button class="screen-share-close" id="screenShareExpand" type="button">Увеличить</button></div>';
+    const screenShareVideo = screenShareViewer.querySelector('#screenShareVideo');
+    const screenShareCaptionText = screenShareViewer.querySelector('#screenShareCaptionText');
+    const screenShareExpand = screenShareViewer.querySelector('#screenShareExpand');
+    let activeScreenShareTrack = null;
+    let activeScreenShareParticipantId = null;
+    let isScreenSharing = false;
+    const canShareScreen = Boolean(navigator.mediaDevices?.getDisplayMedia)
+      || Boolean(window.isSecureContext && navigator.mediaDevices?.getDisplayMedia);
+
+    function recoverScreenSharePlayback() {
+      const track = activeScreenShareTrack;
+      if (!track || !screenShareViewer.classList.contains('show')) return;
+      try {
+        track.detach(screenShareVideo);
+        screenShareVideo.pause();
+        screenShareVideo.srcObject = null;
+        requestAnimationFrame(() => {
+          if (activeScreenShareTrack !== track || !screenShareViewer.classList.contains('show')) return;
+          track.attach(screenShareVideo);
+          screenShareVideo.autoplay = true;
+          screenShareVideo.playsInline = true;
+          screenShareVideo.muted = true;
+          screenShareVideo.play?.().catch(() => {
+            showToast('Нажмите на трансляцию, чтобы продолжить просмотр');
+          });
+        });
+      } catch (error) {
+        // Keep the room connected; a later track event can attach the video again.
+      }
+    }
+
+    function setScreenShareMenuState(active) {
+      isScreenSharing = Boolean(active);
+      screenShareMenuLabel.textContent = isScreenSharing ? 'Остановить демонстрацию' : 'Демонстрация экрана';
+      screenShareMenuItem.classList.toggle('is-active', isScreenSharing);
+    }
+    function attachScreenShareViewer(track, participant, item) {
+      if (activeScreenShareTrack && activeScreenShareTrack !== track) {
+        activeScreenShareTrack.detach(screenShareVideo);
+      }
+      activeScreenShareTrack = track;
+      activeScreenShareParticipantId = String(participant.identity);
+      item.card.classList.add('is-screen-sharing');
+      item.card.classList.remove('screen-share-focus');
+      // Match Telegram's layout: screen preview first, sharer's participant row directly below.
+      item.card.insertBefore(screenShareViewer, item.card.firstChild);
+      screenShareVideo.srcObject = null;
+      track.attach(screenShareVideo);
+      screenShareVideo.autoplay = true;
+      screenShareVideo.playsInline = true;
+      screenShareVideo.muted = true;
+      screenShareVideo.play?.().catch(() => showToast('Нажмите на трансляцию, чтобы начать просмотр'));
+      screenShareCaptionText.textContent = (participant.name || 'Участник') + ' демонстрирует экран';
+      screenShareViewer.classList.add('show');
+      screenShareExpand.textContent = 'Увеличить';
+      if (item.card.parentElement === remoteParticipantsEl) remoteParticipantsEl.prepend(item.card);
+    }
+    function clearScreenShareViewer(track, participant) {
+      if (track && activeScreenShareTrack && track !== activeScreenShareTrack) return;
+      if (activeScreenShareTrack) activeScreenShareTrack.detach(screenShareVideo);
+      activeScreenShareTrack = null;
+      const card = activeScreenShareParticipantId
+        ? remoteParticipantsEl.querySelector('[data-participant-id="' + CSS.escape(activeScreenShareParticipantId) + '"]')
+        : null;
+      card?.classList.remove('is-screen-sharing', 'screen-share-focus');
+      screenShareVideo.pause();
+      screenShareVideo.srcObject = null;
+      screenShareViewer.classList.remove('show');
+      screenShareExpand.textContent = 'Увеличить';
+      activeScreenShareParticipantId = null;
+    }
+    function closeRoomMenu() {
+      roomMenuSheet.classList.remove('show');
+    }
+    function openRoomMenu() {
+      manageParticipantsMenuItem.hidden = !canManageRoom;
+      const supported = Boolean(navigator.mediaDevices?.getDisplayMedia);
+      screenShareMenuItem.disabled = !supported && !isScreenSharing;
+      screenShareMenuItem.title = supported ? '' : 'В этом Telegram Mini App браузер не предоставляет захват экрана';
+      roomMenuSheet.classList.add('show');
+      haptic();
+    }
+    document.getElementById('menuBtn').addEventListener('click', openRoomMenu);
+    roomMenuSheet.addEventListener('click', event => {
+      if (event.target === roomMenuSheet) closeRoomMenu();
+    });
+    manageParticipantsMenuItem.addEventListener('click', () => {
+      if (!canManageRoom) return;
+      kickMode = !kickMode;
+      document.body.classList.toggle('kick-mode', kickMode);
+      closeRoomMenu();
+      showToast(kickMode ? 'Выберите участника для удаления' : 'Режим управления выключен');
+      haptic();
+    });
+    document.getElementById('soundMenuItem').addEventListener('click', () => {
+      closeRoomMenu();
+      openAudioSettings();
+    });
+    screenShareMenuItem.addEventListener('click', async () => {
+      if (!liveRoom || !livekitModule) {
+        showToast('Сначала подключитесь к комнате');
+        return;
+      }
+      if (!navigator.mediaDevices?.getDisplayMedia && !isScreenSharing) {
+        showToast('Захват экрана не поддерживается в этом Telegram Mini App');
+        return;
+      }
+      try {
+        const nextState = !isScreenSharing;
+        await liveRoom.localParticipant.setScreenShareEnabled(
+          nextState,
+          {
+            audio: false,
+            contentHint: 'motion',
+            resolution: { width: 1920, height: 1080, frameRate: 40 }
+          },
+          {
+            screenShareEncoding: { maxBitrate: 6500000, maxFramerate: 40 },
+            degradationPreference: 'maintain-framerate',
+            simulcast: false
+          }
+        );
+        setScreenShareMenuState(nextState);
+        closeRoomMenu();
+        showToast(nextState ? 'Демонстрация экрана запущена' : 'Демонстрация экрана остановлена');
+      } catch (error) {
+        if (error?.name !== 'NotAllowedError' && error?.name !== 'AbortError') {
+          showToast('Не удалось запустить демонстрацию экрана в этом браузере');
+        }
+      }
+    });
+    screenShareExpand.addEventListener('click', () => {
+      const card = screenShareViewer.closest('.remote-participant-card');
+      const focused = card?.classList.toggle('screen-share-focus') || false;
+      screenShareExpand.textContent = focused ? 'Уменьшить' : 'Увеличить';
+    });
+    screenShareVideo.addEventListener('click', () => {
+      const card = screenShareViewer.closest('.remote-participant-card');
+      const focused = card?.classList.toggle('screen-share-focus') || false;
+      screenShareExpand.textContent = focused ? 'Уменьшить' : 'Увеличить';
+    });
+    document.getElementById('leaveMenuItem').addEventListener('click', () => {
+      closeRoomMenu();
+      haptic();
+      showToast('Выход...');
+      leaveRoom(true);
     });
 
     document.getElementById('expandBtn').addEventListener('click', () => {
@@ -812,14 +2303,16 @@
     // ====================== Init ======================
     loadUser();
     updateMicUI();
-    applySound();
     updateParticipantCount();
+    connectToRoom();
 
     // Optional: listen for theme changes
     if (tg) {
-      tg.onEvent('themeChanged', () => {
-        // You can adapt colors if needed
-      });
+      try {
+        tg.onEvent('themeChanged', () => {
+          // Theme changes must not interrupt room initialization.
+        });
+      } catch (error) {}
     }
   </script>
 </body>
