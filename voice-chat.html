@@ -1238,16 +1238,16 @@
       });
       row.appendChild(kickButton);
       remoteParticipantsEl.appendChild(card);
-      remoteNodes.set(id, { card, videoWrap });
+      remoteNodes.set(id, { card, videoWrap, row });
       if (profile) applyParticipantProfile(profile);
       return { card, videoWrap };
     }
 
     screenShareStage.addEventListener('click', event => {
-      if (!event.target.closest('.remote-participant')) {
-        screenShareStage.classList.toggle('screen-share-focus');
-        haptic();
-      }
+      if (event.target.closest('#screenShareExpand')) return;
+      screenShareStage.classList.toggle('screen-share-focus');
+      screenShareExpand.textContent = screenShareStage.classList.contains('screen-share-focus') ? 'Уменьшить' : 'Увеличить';
+      haptic();
     });
     remoteParticipantsEl.addEventListener('click', event => {
       const row = event.target.closest('.remote-participant');
@@ -1793,7 +1793,7 @@
         const item = remoteNodes.get(String(activeScreenShareParticipantId));
         if (item) {
           item.videoWrap.hidden = false;
-          item.card.appendChild(card.querySelector('.remote-participant') || document.createElement('div'));
+          item.card.appendChild(item.row);
           remoteParticipantsEl.prepend(item.card);
         }
       }
@@ -1865,15 +1865,14 @@
         }
       }
     });
-    screenShareExpand.addEventListener('click', () => {
-      const card = screenShareViewer.closest('.remote-participant-card');
-      const focused = card?.classList.toggle('screen-share-focus') || false;
-      screenShareExpand.textContent = focused ? 'Уменьшить' : 'Увеличить';
+    screenShareExpand.addEventListener('click', event => {
+      event.stopPropagation();
+      screenShareStage.classList.toggle('screen-share-focus');
+      screenShareExpand.textContent = screenShareStage.classList.contains('screen-share-focus') ? 'Уменьшить' : 'Увеличить';
     });
     screenShareVideo.addEventListener('click', () => {
-      const card = screenShareViewer.closest('.remote-participant-card');
-      const focused = card?.classList.toggle('screen-share-focus') || false;
-      screenShareExpand.textContent = focused ? 'Уменьшить' : 'Увеличить';
+      screenShareStage.classList.toggle('screen-share-focus');
+      screenShareExpand.textContent = screenShareStage.classList.contains('screen-share-focus') ? 'Уменьшить' : 'Увеличить';
     });
     document.getElementById('leaveMenuItem').addEventListener('click', () => {
       closeRoomMenu();
