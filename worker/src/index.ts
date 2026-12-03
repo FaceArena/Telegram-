@@ -83,6 +83,137 @@ async function authenticate(request: Request, env: Env) {
   return verifyTelegramInitData(raw, env.BOT_TOKEN);
 }
 
+
+const USERNAME_WORDS = [
+  "amber","apple","arrow","bloom","brave","cloud","coral","crane","dream","eagle",
+  "earth","ember","flame","flora","focus","fresh","glory","grace","green","happy",
+  "heart","honey","light","lucky","magic","mango","maple","ocean","olive","orbit",
+  "peace","pearl","pixel","power","pride","quest","quiet","river","royal","shine",
+  "solar","spark","spice","stone","storm","sunny","swift","tiger","trust","vivid",
+  "water","white","world","young","zebra","zenit","angel","basic","clear",
+];
+
+function usernameCandidates(mode: string, seed = ""): string[] {
+  const words = USERNAME_WORDS;
+  if (mode === "five") return [...new Set(words)].filter((word) => word.length === 5);
+  if (mode === "ten") {
+    const result: string[] = [];
+    for (const a of words) for (const b of words) {
+      const candidate = a + b;
+      if (candidate.length === 10) result.push(candidate);
+    }
+    return [...new Set(result)];
+  }
+  const base = seed.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 24);
+  if (!base) return [];
+  return [...new Set([base, "the" + base, base + "hub", base + "world", "real" + base, base + "life", base + "zone"])]
+    .filter((value) => value.length >= 5 && value.length <= 32);
+}
+
+async function usernameSearchStub(env: Env, userId: number): Promise<DurableObjectStub<RoomCoordinator>> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("username-search:" + userId));
+  const id = Array.from(new Uint8Array(digest).slice(0, 16), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return env.ROOMS.getByName(id);
+}
+
+async function sendUsernameMenu(env: Env, chatId: number): Promise<void> {
+  await telegramApi(env, "sendMessage", {
+    chat_id: chatId,
+    text: "Выбери фильтр поиска username:",
+    reply_markup: { inline_keyboard: [
+      [{ text: "5 букв", callback_data: "uname:five" }, { text: "10 букв", callback_data: "uname:ten" }],
+      [{ text: "Перевод слов", callback_data: "uname:word" }],
+    ] },
+  });
+}
+
+async function translateSearchWord(word: string): Promise<string> {
+  const url = new URL("https://api.mymemory.translated.net/get");
+  url.searchParams.set("q", word.slice(0, 100));
+  url.searchParams.set("langpair", "ru|en");
+  const response = await fetch(url.toString(), { headers: { "Accept": "application/json" } });
+  if (!response.ok) throw new Error("TRANSLATION_UNAVAILABLE");
+  const payload = await response.json() as { responseData?: { translatedText?: string } };
+  const translated = (payload.responseData?.translatedText ?? "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").trim();
+  if (!translated) throw new Error("TRANSLATION_EMPTY");
+  return translated.split(/\s+/)[0].slice(0, 24);
+}
+
+async function findAvailableUsername(env: Env, userId: number, mode: string, seed = ""): Promise<string | null> {
+  if (!env.USERNAME_CHECKER_URL) throw new Error("USERNAME_CHECKER_NOT_CONFIGURED");
+  const stub = await usernameSearchStub(env, userId);
+  const seen = new Set((await stub.getSeenUsernames(String(userId))).map((item) => item.toLowerCase()));
+  const candidates = usernameCandidates(mode, seed).filter((candidate) => !seen.has(candidate.toLowerCase()));
+  for (const candidate of candidates.slice(0, 60)) {
+    const response = await fetch(env.USERNAME_CHECKER_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: candidate }),
+    });
+    if (!response.ok) throw new Error("USERNAME_CHECK_FAILED");
+    const result = await response.json() as { available?: boolean };
+    if (result.available === true) {
+      await stub.markUsernameSeen(String(userId), candidate);
+      return candidate;
+    }
+  }
+  return null;
+}
+
+async function runUsernameSearch(env: Env, chatId: number, userId: number, mode: string, seed = ""): Promise<void> {
+  try {
+    const username = await findAvailableUsername(env, userId, mode, seed);
+    if (!username) {
+      await telegramApi(env, "sendMessage", { chat_id: chatId, text: "В этой подборке больше нет новых подтверждённо свободных username.", reply_markup: { inline_keyboard: [[{ text: "Другой поиск", callback_data: "uname:menu" }]] } });
+      return;
+    }
+    await telegramApi(env, "sendMessage", {
+      chat_id: chatId,
+      text: "Свободный username: @" + username,
+      reply_markup: { inline_keyboard: [
+        [{ text: "Скинуть", url: "https://t.me/" + username }],
+        [{ text: "Следующий", callback_data: "uname:next" }],
+      ] },
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    const text = message === "USERNAME_CHECKER_NOT_CONFIGURED"
+      ? "Генератор работает, но достоверная проверка доступности Telegram ещё не подключена. Непроверенные имена не показываю."
+      : "Проверка username временно недоступна. Попробуй позже.";
+    await telegramApi(env, "sendMessage", { chat_id: chatId, text, reply_markup: { inline_keyboard: [[{ text: "К фильтрам", callback_data: "uname:menu" }]] } });
+  }
+}
+
+async function handleUsernameCallback(env: Env, callback: NonNullable<TelegramUpdate["callback_query"]>): Promise<void> {
+  await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id });
+  const chatId = callback.message?.chat.id;
+  if (!chatId) return;
+  const userId = callback.from.id;
+  const data = callback.data ?? "";
+  const stub = await usernameSearchStub(env, userId);
+  if (data === "uname:menu") {
+    await sendUsernameMenu(env, chatId);
+    return;
+  }
+  if (data === "uname:next") {
+    const state = await stub.getUsernameSearchMode(String(userId));
+    if (!state) { await sendUsernameMenu(env, chatId); return; }
+    const [mode, seed] = state.split(":", 2);
+    await runUsernameSearch(env, chatId, userId, mode, seed ?? "");
+    return;
+  }
+  if (data.startsWith("uname:")) {
+    const mode = data.slice("uname:".length);
+    if (!["five", "ten", "word"].includes(mode)) return;
+    await stub.setUsernameSearchMode(String(userId), mode);
+    if (mode === "word") {
+      await telegramApi(env, "sendMessage", { chat_id: chatId, text: "Напиши слово на русском — я переведу его и подберу варианты." });
+      return;
+    }
+    await runUsernameSearch(env, chatId, userId, mode);
+  }
+}
+
 async function requireGroupMember(env: Env, groupId: string, userId: number): Promise<void> {
   const result = await telegramApi(env, "getChatMember", { chat_id: groupId, user_id: userId });
   const status = result.status as string;
