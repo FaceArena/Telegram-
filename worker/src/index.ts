@@ -13,6 +13,8 @@ export interface Env {
   LIVEKIT_API_KEY: string;
   LIVEKIT_API_SECRET: string;
   APP_ORIGIN: string;
+  TELEGRAM_API_ID?: string;
+  TELEGRAM_API_HASH?: string;
 }
 
 interface TelegramUpdate {
@@ -37,7 +39,8 @@ function corsHeaders(request: Request, env: Env): Headers {
     "Vary": "Origin",
   });
   const origin = request.headers.get("Origin");
-  if (origin && env.APP_ORIGIN && origin === env.APP_ORIGIN) {
+  const allowedOrigins = new Set([env.APP_ORIGIN, "https://telegram-voice-rooms.pages.dev"].filter(Boolean));
+  if (origin && allowedOrigins.has(origin)) {
     headers.set("Access-Control-Allow-Origin", origin);
     headers.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
     headers.set("Access-Control-Allow-Headers", "Content-Type, X-Telegram-Init-Data, X-Room-Session");
@@ -73,6 +76,23 @@ async function telegramApi(env: Env, method: string, body: Record<string, unknow
 async function authenticate(request: Request, env: Env) {
   const raw = request.headers.get("X-Telegram-Init-Data") ?? "";
   return verifyTelegramInitData(raw, env.BOT_TOKEN);
+}
+
+async function handleUsernameConfig(request: Request, env: Env): Promise<Response> {
+  let auth;
+  try {
+    auth = await authenticate(request, env);
+  } catch {
+    return apiJson(request, env, { error: "Открой поиск через кнопку в личном чате бота." }, 401);
+  }
+  if (!env.TELEGRAM_API_ID || !env.TELEGRAM_API_HASH) {
+    return apiJson(request, env, { error: "MTProto API не настроен на сервере." }, 503);
+  }
+  const apiId = Number(env.TELEGRAM_API_ID);
+  if (!Number.isSafeInteger(apiId) || apiId <= 0) {
+    return apiJson(request, env, { error: "Некорректная конфигурация MTProto." }, 503);
+  }
+  return apiJson(request, env, { apiId, apiHash: env.TELEGRAM_API_HASH, telegramUserId: auth.user.id });
 }
 
 async function requireGroupMember(env: Env, groupId: string, userId: number): Promise<void> {
@@ -137,7 +157,7 @@ async function handleTelegramWebhook(request: Request, env: Env): Promise<Respon
   const command = message.text.trim().split(/\s+/)[0].split("@")[0].toLowerCase();
 
   if (message.chat.type === "private") {
-    if (command !== "/start") return json({ ok: true });
+    if (!["/start", "/search", "/поиск"].includes(command)) return json({ ok: true });
 
     const greeting = [
       "👋 Привет! Я помогу создать голосовую или видеокомнату прямо в Telegram.",
@@ -152,13 +172,16 @@ async function handleTelegramWebhook(request: Request, env: Env): Promise<Respon
 
     try {
       const bot = await telegramApi(env, "getMe", {}) as { username?: string };
-      const keyboard = bot.username
-        ? { inline_keyboard: [[{ text: "Добавить бота в группу", url: "https://t.me/" + bot.username + "?startgroup=true" }]] }
-        : undefined;
+      const keyboard = {
+        inline_keyboard: [
+          [{ text: "Поиск username", web_app: { url: "https://telegram-voice-rooms.pages.dev/username-search.html" } }],
+          ...(bot.username ? [[{ text: "Добавить бота в группу", url: "https://t.me/" + bot.username + "?startgroup=true" }]] : []),
+        ],
+      };
       await telegramApi(env, "sendMessage", {
         chat_id: message.chat.id,
         text: greeting,
-        ...(keyboard ? { reply_markup: keyboard } : {}),
+        reply_markup: keyboard,
       });
     } catch (error) {
       console.error("Could not send private start greeting", error);
@@ -400,11 +423,15 @@ export default {
     const url = new URL(request.url);
     if (request.method === "OPTIONS") {
       const origin = request.headers.get("Origin");
-      if (origin && origin !== env.APP_ORIGIN) return json({ error: "Origin not allowed" }, 403);
+      const allowedOrigins = new Set([env.APP_ORIGIN, "https://telegram-voice-rooms.pages.dev"].filter(Boolean));
+      if (origin && !allowedOrigins.has(origin)) return json({ error: "Origin not allowed" }, 403);
       return new Response(null, { status: 204, headers: corsHeaders(request, env) });
     }
     if (request.method === "POST" && url.pathname === "/telegram/webhook") {
       return handleTelegramWebhook(request, env);
+    }
+    if (request.method === "GET" && url.pathname === "/api/username/config") {
+      return handleUsernameConfig(request, env);
     }
     const match = url.pathname.match(/^\/api\/rooms\/([a-f0-9]{32})\/(join|heartbeat|leave|kick)$/);
     if (match && request.method === "POST") {
@@ -415,6 +442,7 @@ export default {
       const commands = await telegramApi(env, "setMyCommands", {
         commands: [
           { command: "create", description: "Создать голосовую комнату" },
+          { command: "search", description: "Поиск свободных username" },
         ],
       });
       const webhookUrl = new URL("/telegram/webhook", request.url).toString();
