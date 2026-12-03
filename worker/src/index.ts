@@ -2,6 +2,7 @@ import { RoomCoordinator } from "./rooms/RoomCoordinator";
 import { verifyTelegramInitData } from "./security/telegram";
 import { createParticipantToken, createRoomOnLiveKit, removeParticipantFromLiveKit } from "./livekit/jwt";
 import { createRoomSessionToken, verifyRoomSessionToken } from "./security/session";
+import QRCode from "qrcode";
 
 export interface Env {
   ROOMS: DurableObjectNamespace<RoomCoordinator>;
@@ -13,7 +14,7 @@ export interface Env {
   LIVEKIT_API_KEY: string;
   LIVEKIT_API_SECRET: string;
   APP_ORIGIN: string;
-  USERNAME_CHECKER_URL?: string;
+  TELEGRAM_API_ID: string;\n  TELEGRAM_API_HASH: string;\n  USERNAME_ADMIN_KEY: string;
 }
 
 interface TelegramUpdate {
@@ -139,25 +140,20 @@ async function translateSearchWord(word: string): Promise<string> {
   return translated.split(/\s+/)[0].slice(0, 24);
 }
 
+async function usernameServiceStub(env: Env): Promise<DurableObjectStub<RoomCoordinator>> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("username-service:telegram"));
+  const id = Array.from(new Uint8Array(digest).slice(0, 16), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return env.ROOMS.getByName(id);
+}
+
 async function findAvailableUsername(env: Env, userId: number, mode: string, seed = ""): Promise<string | null> {
-  if (!env.USERNAME_CHECKER_URL) throw new Error("USERNAME_CHECKER_NOT_CONFIGURED");
-  const stub = await usernameSearchStub(env, userId);
-  const seen = new Set((await stub.getSeenUsernames(String(userId))).map((item) => item.toLowerCase()));
+  const userStub = await usernameSearchStub(env, userId);
+  const seen = new Set((await userStub.getSeenUsernames(String(userId))).map((item) => item.toLowerCase()));
   const candidates = usernameCandidates(mode, seed).filter((candidate) => !seen.has(candidate.toLowerCase()));
-  for (const candidate of candidates.slice(0, 60)) {
-    const response = await fetch(env.USERNAME_CHECKER_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username: candidate }),
-    });
-    if (!response.ok) throw new Error("USERNAME_CHECK_FAILED");
-    const result = await response.json() as { available?: boolean };
-    if (result.available === true) {
-      await stub.markUsernameSeen(String(userId), candidate);
-      return candidate;
-    }
-  }
-  return null;
+  const service = await usernameServiceStub(env);
+  const available = await service.checkTelegramUsernames(candidates.slice(0, 60));
+  if (available) await userStub.markUsernameSeen(String(userId), available);
+  return available;
 }
 
 async function runUsernameSearch(env: Env, chatId: number, userId: number, mode: string, seed = ""): Promise<void> {
@@ -214,7 +210,87 @@ async function handleUsernameCallback(env: Env, callback: NonNullable<TelegramUp
   }
 }
 
-async function requireGroupMember(env: Env, groupId: string, userId: number): Promise<void> {
+
+const USERNAME_AUTH_PAGE = `<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Telegram username checker — authorization</title>
+<style>
+:root{color-scheme:dark;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#080b12;color:#edf2ff}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px}
+main{width:min(100%,430px);background:#111827;border:1px solid #253149;border-radius:22px;padding:24px;box-shadow:0 24px 80px #0008}
+h1{font-size:21px;margin:0 0 8px}p{color:#9eacc5;line-height:1.5;font-size:14px}
+button,input{width:100%;border:0;border-radius:12px;padding:14px;font-size:15px}
+button{background:#2563eb;color:white;font-weight:650;margin-top:12px}
+input{background:#080d18;color:#fff;border:1px solid #2b3b58;margin-top:10px}
+#qr{display:none;width:260px;height:260px;background:white;padding:10px;border-radius:14px;margin:18px auto}
+#status{padding:12px;background:#0a1220;border-radius:12px;margin-top:16px;overflow-wrap:anywhere}
+small{color:#8797b3}a{color:#8ab4ff;overflow-wrap:anywhere}
+</style></head><body><main>
+<h1>Подключение служебного Telegram</h1>
+<p>Это одноразовая авторизация отдельного аккаунта. Пользователям бота вход не понадобится. Сессия будет сохранена зашифрованной в Cloudflare Durable Object.</p>
+<button id="start">Создать QR-код</button>
+<img id="qr" alt="Telegram login QR">
+<p id="open" hidden><a id="tg" href="#">Открыть ссылку входа в Telegram</a></p>
+<div id="status">Проверяю состояние…</div>
+<div id="twofa" hidden><input id="password" type="password" autocomplete="current-password" placeholder="Пароль двухэтапной проверки"><button id="send">Подтвердить</button></div>
+<small>Не отправляй QR-код или ссылку входа другим людям.</small>
+</main><script>
+const key=location.hash.slice(1);const headers={"X-Username-Admin-Key":key,"Content-Type":"application/json"};
+const statusEl=document.getElementById("status"),qr=document.getElementById("qr"),open=document.getElementById("open"),tg=document.getElementById("tg"),twofa=document.getElementById("twofa");
+async function api(path,method="GET",body){const r=await fetch(path,{method,headers,body:body?JSON.stringify(body):undefined,cache:"no-store"});const d=await r.json();if(!r.ok)throw new Error(d.error||"Request failed");return d}
+function render(s){statusEl.textContent=({not_started:"Авторизация ещё не запущена",connecting:"Подключаюсь к Telegram…",waiting_qr:"Открой Telegram → Настройки → Устройства и подтверди вход по QR",password_required:"Telegram запросил пароль двухэтапной проверки",authorized:"Служебный аккаунт подключён. Проверка username готова.",session_exists:"Сессия уже сохранена. Проверяю её при первом поиске.",error:"Ошибка авторизации: "+(s.error||"неизвестная ошибка")})[s.status]||s.status;
+if(s.qrUrl&&s.status==="waiting_qr"){qr.style.display="block";qr.src="/api/admin/username-auth/qr.svg?t="+Date.now();tg.href=s.qrUrl;open.hidden=false}else{qr.style.display="none";open.hidden=true}
+twofa.hidden=s.status!=="password_required";}
+async function poll(){try{render(await api("/api/admin/username-auth/status"));}catch(e){statusEl.textContent=e.message}}
+document.getElementById("start").onclick=async()=>{try{render(await api("/api/admin/username-auth/start","POST",{}));await poll()}catch(e){statusEl.textContent=e.message}};
+document.getElementById("send").onclick=async()=>{try{await api("/api/admin/username-auth/password","POST",{password:document.getElementById("password").value});document.getElementById("password").value="";await poll()}catch(e){statusEl.textContent=e.message}};
+if(!key)statusEl.textContent="Нет ключа доступа в ссылке.";else poll();setInterval(poll,2500);
+</script></body></html>`;
+
+function usernameAdminAuthorized(request: Request, env: Env): boolean {
+  return Boolean(env.USERNAME_ADMIN_KEY) && safeEqual(
+    request.headers.get("X-Username-Admin-Key") ?? "",
+    env.USERNAME_ADMIN_KEY,
+  );
+}
+
+async function handleUsernameAdminRequest(request: Request, env: Env, path: string): Promise<Response> {
+  if (path === "/admin/username-auth" && request.method === "GET") {
+    return new Response(USERNAME_AUTH_PAGE, {
+      headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
+    });
+  }
+  if (!usernameAdminAuthorized(request, env)) return json({ error: "Unauthorized" }, 401);
+  const service = await usernameServiceStub(env);
+  if (path === "/api/admin/username-auth/start" && request.method === "POST") {
+    return json(await service.startUsernameQrAuthorization());
+  }
+  if (path === "/api/admin/username-auth/status" && request.method === "GET") {
+    return json(service.getUsernameQrAuthorizationStatus());
+  }
+  if (path === "/api/admin/username-auth/password" && request.method === "POST") {
+    const body = await request.json().catch(() => ({})) as { password?: unknown };
+    if (typeof body.password !== "string" || body.password.length < 1 || body.password.length > 256) {
+      return json({ error: "Invalid password" }, 400);
+    }
+    try {
+      service.submitUsernameTwoFactorPassword(body.password);
+      return json({ ok: true });
+    } catch {
+      return json({ error: "Two-factor password is not requested" }, 409);
+    }
+  }
+  if (path === "/api/admin/username-auth/qr.svg" && request.method === "GET") {
+    const status = service.getUsernameQrAuthorizationStatus();
+    if (status.status !== "waiting_qr" || !status.qrUrl || (status.expires ?? 0) * 1000 < Date.now()) {
+      return new Response("QR expired", { status: 404 });
+    }
+    const svg = await QRCode.toString(status.qrUrl, { type: "svg", width: 280, margin: 2, color: { dark: "#111827", light: "#ffffff" } });
+    return new Response(svg, { headers: { "Content-Type": "image/svg+xml", "Cache-Control": "no-store" } });
+  }
+  return json({ error: "Not found" }, 404);
+}
+\nasync function requireGroupMember(env: Env, groupId: string, userId: number): Promise<void> {
   const result = await telegramApi(env, "getChatMember", { chat_id: groupId, user_id: userId });
   const status = result.status as string;
   if (status === "left" || status === "kicked" || (status === "restricted" && result.is_member !== true)) {
@@ -546,6 +622,9 @@ export default {
       const allowedOrigins = new Set([env.APP_ORIGIN, "https://telegram-voice-rooms.pages.dev"].filter(Boolean));
       if (origin && !allowedOrigins.has(origin)) return json({ error: "Origin not allowed" }, 403);
       return new Response(null, { status: 204, headers: corsHeaders(request, env) });
+    }
+    if (url.pathname === "/admin/username-auth" || url.pathname.startsWith("/api/admin/username-auth/")) {
+      return handleUsernameAdminRequest(request, env, url.pathname);
     }
     if (request.method === "POST" && url.pathname === "/telegram/webhook") {
       return handleTelegramWebhook(request, env);
