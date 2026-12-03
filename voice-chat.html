@@ -902,6 +902,9 @@
     .audio-device-option.is-selected .audio-device-check { opacity: 1; }
     .audio-device-options.is-unavailable { opacity: .6; }
     .audio-device-empty { padding: 9px 10px; color: rgba(255,255,255,.56); font-size: 12px; }
+    .remote-volume-slider { width:100%; height:28px; margin:0; accent-color:#78aefb; }
+    .audio-volume-hint { margin-top:3px; color:rgba(255,255,255,.48); font-size:11px; line-height:1.35; }
+    #remoteVolumeValue { float:right; color:rgba(255,255,255,.62); font-variant-numeric:tabular-nums; }
     .audio-settings-note { margin-top: 9px !important; padding: 8px 9px !important; font-size: 11px !important; }
     .audio-settings-close { width: 30px !important; height: 30px !important; font-size: 19px !important; }
     /* Smaller, restrained glass menu for narrow screens. */
@@ -1061,8 +1064,13 @@
         <div class="audio-device-options" id="microphoneSelect" role="group" aria-label="Выбор микрофона"></div>
       </section>
       <section class="audio-device-group">
-        <div class="audio-settings-label">Звук</div>
+        <div class="audio-settings-label">Вывод звука</div>
         <div class="audio-device-options" id="speakerSelect" role="group" aria-label="Выбор аудиовыхода"></div>
+      </section>
+      <section class="audio-device-group">
+        <div class="audio-settings-label">Громкость собеседников <span id="remoteVolumeValue">100%</span></div>
+        <input class="remote-volume-slider" id="remoteVolume" type="range" min="0" max="100" value="100" step="1" aria-label="Громкость собеседников">
+        <div class="audio-volume-hint">Уменьшите громкость или выберите «Наушник iPhone», если он доступен в списке выше.</div>
       </section>
       <div class="audio-settings-note" id="audioDeviceNote">Доступные устройства отображаются сразу.</div>
     </div>
@@ -1560,7 +1568,11 @@
           element.className = 'remote-audio';
           element.autoplay = true;
           element.muted = false;
+          element.volume = remotePlaybackVolume;
           document.body.appendChild(element);
+          if (selectedSpeakerDeviceId && supportsOutputSelection) {
+            element.setSinkId?.(selectedSpeakerDeviceId).catch(() => {});
+          }
           element.play?.().catch(() => showToast('Нажмите на экран, чтобы включить звук'));
         } else if (track.kind === Track.Kind.Video) {
           if (publication.source === Track.Source.ScreenShare) {
@@ -1785,6 +1797,9 @@
     const microphoneSelect = document.getElementById('microphoneSelect');
     const speakerSelect = document.getElementById('speakerSelect');
     const audioDeviceNote = document.getElementById('audioDeviceNote');
+    const remoteVolume = document.getElementById('remoteVolume');
+    const remoteVolumeValue = document.getElementById('remoteVolumeValue');
+    let remotePlaybackVolume = 1;
     const supportsOutputSelection = typeof HTMLMediaElement !== 'undefined'
       && typeof HTMLMediaElement.prototype.setSinkId === 'function';
 
@@ -1890,6 +1905,14 @@
       if (event.target === audioSettingsSheet) closeAudioSettings();
     });
 
+    remoteVolume.addEventListener('input', () => {
+      remotePlaybackVolume = Math.max(0, Math.min(1, Number(remoteVolume.value) / 100));
+      remoteVolumeValue.textContent = remoteVolume.value + '%';
+      document.querySelectorAll('audio.remote-audio').forEach(element => {
+        element.volume = remotePlaybackVolume;
+      });
+    });
+
     async function selectAudioDevice(kind, nextDeviceId) {
       const isMic = kind === 'audioinput';
       const container = isMic ? microphoneSelect : speakerSelect;
@@ -1902,9 +1925,13 @@
         if (liveRoom && isMic && !isMuted) {
           if (nextDeviceId) await liveRoom.switchActiveDevice('audioinput', nextDeviceId);
           else if (availableAudioInputs[0]) await liveRoom.switchActiveDevice('audioinput', availableAudioInputs[0].deviceId);
-        } else if (liveRoom && !isMic) {
-          if (nextDeviceId) await liveRoom.switchActiveDevice('audiooutput', nextDeviceId);
-          else if (availableAudioOutputs[0]) await liveRoom.switchActiveDevice('audiooutput', availableAudioOutputs[0].deviceId);
+        } else if (!isMic) {
+          if (!supportsOutputSelection) {
+            showToast('Выберите выход звука в Пункте управления iPhone');
+            return;
+          }
+          const audioElements = [...document.querySelectorAll('audio.remote-audio')];
+          await Promise.all(audioElements.map(element => element.setSinkId(nextDeviceId || '')));
         }
         if (isMic) selectedMicDeviceId = nextDeviceId;
         else selectedSpeakerDeviceId = nextDeviceId;
