@@ -35,10 +35,16 @@ export interface RoomEnv {
   LIVEKIT_API_KEY: string;
   LIVEKIT_API_SECRET: string;
   MINI_APP_URL: string;
+  TELEGRAM_API_ID: string;
+  TELEGRAM_API_HASH: string;
 }
 
 export class RoomCoordinator extends DurableObject<RoomEnv> {
   private readonly roomEnv: RoomEnv;
+  private usernameAuthStatus: { status: string; qrUrl?: string; expires?: number; hint?: string; error?: string } = { status: "not_started" };
+  private usernameAuthTask?: Promise<void>;
+  private pendingUsernamePassword?: (password: string) => void;
+  private usernameCheckQueue: Promise<unknown> = Promise.resolve();
 
   constructor(ctx: DurableObjectState, env: RoomEnv) {
     super(ctx, env);
