@@ -16,8 +16,7 @@
     "@types/node": "^24.10.0"
   },
   "dependencies": {
-    "telegram": "^2.26.22",
     "qrcode": "^1.5.4",
-    "util": "^0.12.5"
+    "teleproto": "^1.234.0"
   }
 }
