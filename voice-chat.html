@@ -1347,25 +1347,43 @@
     function applyParticipantProfile(profile) {
       if (!profile?.userId) return;
       const id = String(profile.userId);
+      const previous = participantProfiles.get(id);
+      const isNew = !previous;
+      const nameChanged = isNew || previous.displayName !== profile.displayName;
+      const micChanged = isNew || previous.micEnabled !== profile.micEnabled;
+      const photoChanged = isNew || previous.photoUrl !== profile.photoUrl;
       participantProfiles.set(id, profile);
       const item = remoteNodes.get(id);
       if (!item) return;
-      const name = item.card.querySelector('.participant-name');
-      if (name && profile.displayName) name.textContent = profile.displayName;
-      const avatar = item.card.querySelector('.avatar');
-      setMicIcon(item.card.querySelector('.participant-mic-icon'), profile.micEnabled === 1 || profile.micEnabled === true);
-      if (avatar) {
-        avatar.dataset.userId = id;
-        avatar.textContent = getInitials(profile.displayName || 'Участник');
-        if (profile.photoUrl) {
-          const image = document.createElement('img');
-          image.alt = '';
-          image.referrerPolicy = 'no-referrer';
-          image.onload = () => {
-            if (avatar.isConnected && avatar.dataset.userId === id) avatar.replaceChildren(image);
-          };
-          image.onerror = () => {};
-          image.src = profile.photoUrl;
+
+      if (nameChanged) {
+        const name = item.card.querySelector('.participant-name');
+        if (name && profile.displayName) name.textContent = profile.displayName;
+      }
+
+      if (micChanged) {
+        setMicIcon(
+          item.card.querySelector('.participant-mic-icon'),
+          profile.micEnabled === 1 || profile.micEnabled === true
+        );
+      }
+
+      if (photoChanged || (nameChanged && !profile.photoUrl)) {
+        const avatar = item.card.querySelector('.avatar');
+        if (avatar) {
+          avatar.dataset.userId = id;
+          avatar.replaceChildren();
+          avatar.textContent = getInitials(profile.displayName || 'Участник');
+          if (profile.photoUrl) {
+            const image = document.createElement('img');
+            image.alt = '';
+            image.referrerPolicy = 'no-referrer';
+            image.onload = () => {
+              if (avatar.isConnected && avatar.dataset.userId === id) avatar.replaceChildren(image);
+            };
+            image.onerror = () => {};
+            image.src = profile.photoUrl;
+          }
         }
       }
       item.card.querySelector('.participant-name')?.setAttribute('role', 'button');
@@ -1499,7 +1517,17 @@
         participantCount = room.remoteParticipants.size + 1;
         updateParticipantCount();
       });
-      room.on(RoomEvent.ParticipantDisconnected, participant => markRemoteParticipantReconnecting(participant.identity));
+      room.on(RoomEvent.ParticipantDisconnected, participant => {
+        const id = String(participant.identity);
+        const item = remoteNodes.get(id);
+        if (item) item.card.remove();
+        remoteNodes.delete(id);
+        participantProfiles.delete(id);
+        if (activeScreenShareParticipantId === id) clearScreenShareViewer(null, participant);
+        // LiveKit already removed the participant from remoteParticipants here.
+        participantCount = room.remoteParticipants.size + 1;
+        updateParticipantCount();
+      });
       room.on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
         const item = renderRemoteParticipant(participant);
         const element = track.attach();
