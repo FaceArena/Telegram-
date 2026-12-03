@@ -158,6 +158,22 @@ var require_crc32 = __commonJS({
   }
 });
 
+// worker/src/username/node-crypto-shim.ts
+var node_crypto_shim_exports = {};
+__export(node_crypto_shim_exports, {
+  default: () => node_crypto_shim_default
+});
+import * as nativeCrypto from "crypto";
+import * as crypto_star from "crypto";
+var node_crypto_shim_default;
+var init_node_crypto_shim = __esm({
+  "worker/src/username/node-crypto-shim.ts"() {
+    "use strict";
+    __reExport(node_crypto_shim_exports, crypto_star);
+    node_crypto_shim_default = nativeCrypto;
+  }
+});
+
 // worker/node_modules/cifrante/dist/cifrante.node.cjs
 var require_cifrante_node = __commonJS({
   "worker/node_modules/cifrante/dist/cifrante.node.cjs"(exports) {
@@ -185,7 +201,7 @@ var require_cifrante_node = __commonJS({
       value: mod,
       enumerable: true
     }) : target, mod));
-    var node_crypto = __require("node:crypto");
+    var node_crypto = (init_node_crypto_shim(), __toCommonJS(node_crypto_shim_exports));
     node_crypto = __toESM2(node_crypto, 1);
     var node_buffer = __require("node:buffer");
     var node_module = __require("node:module");
