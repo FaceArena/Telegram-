@@ -438,6 +438,27 @@
       .avatar.speaking::after { animation: none; }
     }
 
+    .screen-share-stage {
+      display: none; width: 100%; margin: 0 0 8px; overflow: hidden;
+      border-radius: 22px; background: #1c1c1e;
+    }
+    .screen-share-stage.show { display: flex; flex-direction: column; }
+    .screen-share-stage .remote-participant {
+      order: 2; min-height: 66px; padding: 8px 16px;
+      border-top: 1px solid rgba(255,255,255,.075);
+    }
+    .screen-share-stage .screen-share-viewer {
+      order: 1; width: 100%; border: 1px solid rgba(48,209,88,.85);
+      border-radius: 19px; background: #050608;
+    }
+    .screen-share-stage .screen-share-viewer video { height: clamp(190px, 31vh, 310px); }
+    .screen-share-stage.screen-share-focus .screen-share-viewer video { height: min(78vh, 760px); }
+    .screen-share-stage.screen-share-focus .screen-share-viewer { border-radius: 22px; }
+    .participant-card {
+      background: #1c1c1e !important;
+      backdrop-filter: none; -webkit-backdrop-filter: none;
+      border: 0; box-shadow: none;
+    }
     .remote-participants {
       display: flex; flex-direction: column; gap: 0; margin-top: 8px;
       overflow: hidden; border-radius: 24px; background: #1c1c1e;
@@ -720,6 +741,7 @@
 
     <!-- Content -->
     <div class="content">
+      <div class="screen-share-stage" id="screenShareStage" aria-live="polite"></div>
       <div class="participant-card">
         <div class="participant-row">
           <div class="avatar" id="userAvatar">М</div>
@@ -1221,6 +1243,12 @@
       return { card, videoWrap };
     }
 
+    screenShareStage.addEventListener('click', event => {
+      if (!event.target.closest('.remote-participant')) {
+        screenShareStage.classList.toggle('screen-share-focus');
+        haptic();
+      }
+    });
     remoteParticipantsEl.addEventListener('click', event => {
       const row = event.target.closest('.remote-participant');
       if (!row) return;
@@ -1693,6 +1721,7 @@
     screenShareViewer.id = 'screenShareViewer';
     screenShareViewer.setAttribute('aria-label', 'Демонстрация экрана');
     screenShareViewer.innerHTML = '<video id="screenShareVideo" autoplay playsinline muted></video><div class="screen-share-caption"><span id="screenShareCaptionText">Демонстрация экрана</span><button class="screen-share-close" id="screenShareExpand" type="button">Увеличить</button></div>';
+    const screenShareStage = document.getElementById('screenShareStage');
     const screenShareVideo = screenShareViewer.querySelector('#screenShareVideo');
     const screenShareCaptionText = screenShareViewer.querySelector('#screenShareCaptionText');
     const screenShareExpand = screenShareViewer.querySelector('#screenShareExpand');
@@ -1737,8 +1766,11 @@
       activeScreenShareParticipantId = String(participant.identity);
       item.card.classList.add('is-screen-sharing');
       item.card.classList.remove('screen-share-focus');
-      // Match Telegram's layout: screen preview first, sharer's participant row directly below.
-      item.card.insertBefore(screenShareViewer, item.card.firstChild);
+      screenShareStage.replaceChildren(screenShareViewer, item.card.querySelector('.remote-participant'));
+      screenShareStage.classList.add('show');
+      screenShareStage.classList.remove('screen-share-focus');
+      item.videoWrap.hidden = true;
+      item.card.remove();
       screenShareVideo.srcObject = null;
       track.attach(screenShareVideo);
       screenShareVideo.autoplay = true;
@@ -1754,10 +1786,19 @@
       if (track && activeScreenShareTrack && track !== activeScreenShareTrack) return;
       if (activeScreenShareTrack) activeScreenShareTrack.detach(screenShareVideo);
       activeScreenShareTrack = null;
-      const card = activeScreenShareParticipantId
-        ? remoteParticipantsEl.querySelector('[data-participant-id="' + CSS.escape(activeScreenShareParticipantId) + '"]')
-        : null;
-      card?.classList.remove('is-screen-sharing', 'screen-share-focus');
+      const item = activeScreenShareParticipantId ? remoteNodes.get(String(activeScreenShareParticipantId)) : null;
+      const card = item?.card || null;
+      if (card) {
+        card.classList.remove('is-screen-sharing', 'screen-share-focus');
+        const item = remoteNodes.get(String(activeScreenShareParticipantId));
+        if (item) {
+          item.videoWrap.hidden = false;
+          item.card.appendChild(card.querySelector('.remote-participant') || document.createElement('div'));
+          remoteParticipantsEl.prepend(item.card);
+        }
+      }
+      screenShareStage.classList.remove('show', 'screen-share-focus');
+      screenShareStage.replaceChildren();
       screenShareVideo.pause();
       screenShareVideo.srcObject = null;
       screenShareViewer.classList.remove('show');
