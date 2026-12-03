@@ -468,7 +468,8 @@ function corsHeaders(request, env) {
     "Vary": "Origin"
   });
   const origin = request.headers.get("Origin");
-  if (origin && env.APP_ORIGIN && origin === env.APP_ORIGIN) {
+  const allowedOrigins = new Set([env.APP_ORIGIN, "https://telegram-voice-rooms.pages.dev"].filter(Boolean));
+  if (origin && allowedOrigins.has(origin)) {
     headers.set("Access-Control-Allow-Origin", origin);
     headers.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
     headers.set("Access-Control-Allow-Headers", "Content-Type, X-Telegram-Init-Data, X-Room-Session");
@@ -501,6 +502,22 @@ async function authenticate(request, env) {
   const raw = request.headers.get("X-Telegram-Init-Data") ?? "";
   return verifyTelegramInitData(raw, env.BOT_TOKEN);
 }
+async function handleUsernameConfig(request, env) {
+  let auth;
+  try {
+    auth = await authenticate(request, env);
+  } catch {
+    return apiJson(request, env, { error: "\u041E\u0442\u043A\u0440\u043E\u0439 \u043F\u043E\u0438\u0441\u043A \u0447\u0435\u0440\u0435\u0437 \u043A\u043D\u043E\u043F\u043A\u0443 \u0432 \u043B\u0438\u0447\u043D\u043E\u043C \u0447\u0430\u0442\u0435 \u0431\u043E\u0442\u0430." }, 401);
+  }
+  if (!env.TELEGRAM_API_ID || !env.TELEGRAM_API_HASH) {
+    return apiJson(request, env, { error: "MTProto API \u043D\u0435 \u043D\u0430\u0441\u0442\u0440\u043E\u0435\u043D \u043D\u0430 \u0441\u0435\u0440\u0432\u0435\u0440\u0435." }, 503);
+  }
+  const apiId = Number(env.TELEGRAM_API_ID);
+  if (!Number.isSafeInteger(apiId) || apiId <= 0) {
+    return apiJson(request, env, { error: "\u041D\u0435\u043A\u043E\u0440\u0440\u0435\u043A\u0442\u043D\u0430\u044F \u043A\u043E\u043D\u0444\u0438\u0433\u0443\u0440\u0430\u0446\u0438\u044F MTProto." }, 503);
+  }
+  return apiJson(request, env, { apiId, apiHash: env.TELEGRAM_API_HASH, telegramUserId: auth.user.id });
+}
 async function requireGroupMember(env, groupId, userId) {
   const result = await telegramApi(env, "getChatMember", { chat_id: groupId, user_id: userId });
   const status = result.status;
@@ -522,7 +539,7 @@ async function handleTelegramWebhook(request, env) {
   if (!message?.text || !message.from) return json({ ok: true });
   const command = message.text.trim().split(/\s+/)[0].split("@")[0].toLowerCase();
   if (message.chat.type === "private") {
-    if (command !== "/start") return json({ ok: true });
+    if (!["/start", "/search", "/\u043F\u043E\u0438\u0441\u043A"].includes(command)) return json({ ok: true });
     const greeting = [
       "\u{1F44B} \u041F\u0440\u0438\u0432\u0435\u0442! \u042F \u043F\u043E\u043C\u043E\u0433\u0443 \u0441\u043E\u0437\u0434\u0430\u0442\u044C \u0433\u043E\u043B\u043E\u0441\u043E\u0432\u0443\u044E \u0438\u043B\u0438 \u0432\u0438\u0434\u0435\u043E\u043A\u043E\u043C\u043D\u0430\u0442\u0443 \u043F\u0440\u044F\u043C\u043E \u0432 Telegram.",
       "",
@@ -535,11 +552,16 @@ async function handleTelegramWebhook(request, env) {
     ].join("\n");
     try {
       const bot = await telegramApi(env, "getMe", {});
-      const keyboard = bot.username ? { inline_keyboard: [[{ text: "\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0431\u043E\u0442\u0430 \u0432 \u0433\u0440\u0443\u043F\u043F\u0443", url: "https://t.me/" + bot.username + "?startgroup=true" }]] } : void 0;
+      const keyboard = {
+        inline_keyboard: [
+          [{ text: "\u041F\u043E\u0438\u0441\u043A username", web_app: { url: "https://telegram-voice-rooms.pages.dev/username-search.html" } }],
+          ...bot.username ? [[{ text: "\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0431\u043E\u0442\u0430 \u0432 \u0433\u0440\u0443\u043F\u043F\u0443", url: "https://t.me/" + bot.username + "?startgroup=true" }]] : []
+        ]
+      };
       await telegramApi(env, "sendMessage", {
         chat_id: message.chat.id,
         text: greeting,
-        ...keyboard ? { reply_markup: keyboard } : {}
+        reply_markup: keyboard
       });
     } catch (error) {
       console.error("Could not send private start greeting", error);
@@ -753,11 +775,15 @@ var index_default = {
     const url = new URL(request.url);
     if (request.method === "OPTIONS") {
       const origin = request.headers.get("Origin");
-      if (origin && origin !== env.APP_ORIGIN) return json({ error: "Origin not allowed" }, 403);
+      const allowedOrigins = new Set([env.APP_ORIGIN, "https://telegram-voice-rooms.pages.dev"].filter(Boolean));
+      if (origin && !allowedOrigins.has(origin)) return json({ error: "Origin not allowed" }, 403);
       return new Response(null, { status: 204, headers: corsHeaders(request, env) });
     }
     if (request.method === "POST" && url.pathname === "/telegram/webhook") {
       return handleTelegramWebhook(request, env);
+    }
+    if (request.method === "GET" && url.pathname === "/api/username/config") {
+      return handleUsernameConfig(request, env);
     }
     const match = url.pathname.match(/^\/api\/rooms\/([a-f0-9]{32})\/(join|heartbeat|leave|kick)$/);
     if (match && request.method === "POST") {
@@ -766,7 +792,8 @@ var index_default = {
     if (request.method === "GET" && url.pathname === "/setup/webhook") {
       const commands = await telegramApi(env, "setMyCommands", {
         commands: [
-          { command: "create", description: "\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u0433\u043E\u043B\u043E\u0441\u043E\u0432\u0443\u044E \u043A\u043E\u043C\u043D\u0430\u0442\u0443" }
+          { command: "create", description: "\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u0433\u043E\u043B\u043E\u0441\u043E\u0432\u0443\u044E \u043A\u043E\u043C\u043D\u0430\u0442\u0443" },
+          { command: "search", description: "\u041F\u043E\u0438\u0441\u043A \u0441\u0432\u043E\u0431\u043E\u0434\u043D\u044B\u0445 username" }
         ]
       });
       const webhookUrl = new URL("/telegram/webhook", request.url).toString();
