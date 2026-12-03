@@ -519,10 +519,35 @@ async function handleTelegramWebhook(request, env) {
   }
   const update = await request.json();
   const message = update.message;
-  if (!message?.text || !message.from || !["group", "supergroup"].includes(message.chat.type)) {
+  if (!message?.text || !message.from) return json({ ok: true });
+  const command = message.text.trim().split(/\s+/)[0].split("@")[0].toLowerCase();
+  if (message.chat.type === "private") {
+    if (command !== "/start") return json({ ok: true });
+    const greeting = [
+      "\u{1F44B} \u041F\u0440\u0438\u0432\u0435\u0442! \u042F \u043F\u043E\u043C\u043E\u0433\u0443 \u0441\u043E\u0437\u0434\u0430\u0442\u044C \u0433\u043E\u043B\u043E\u0441\u043E\u0432\u0443\u044E \u0438\u043B\u0438 \u0432\u0438\u0434\u0435\u043E\u043A\u043E\u043C\u043D\u0430\u0442\u0443 \u043F\u0440\u044F\u043C\u043E \u0432 Telegram.",
+      "",
+      "\u0427\u0442\u043E\u0431\u044B \u043D\u0430\u0447\u0430\u0442\u044C:",
+      "1. \u0414\u043E\u0431\u0430\u0432\u044C \u043C\u0435\u043D\u044F \u0432 \u0441\u0432\u043E\u044E \u0433\u0440\u0443\u043F\u043F\u0443.",
+      "2. \u0412\u044B\u0434\u0430\u0439 \u043C\u043D\u0435 \u043F\u0440\u0430\u0432\u0430 \u0430\u0434\u043C\u0438\u043D\u0438\u0441\u0442\u0440\u0430\u0442\u043E\u0440\u0430 \u2014 \u043E\u043D\u0438 \u043D\u0443\u0436\u043D\u044B \u0434\u043B\u044F \u043F\u0440\u043E\u0432\u0435\u0440\u043A\u0438 \u0443\u0447\u0430\u0441\u0442\u043D\u0438\u043A\u043E\u0432 \u0438 \u043F\u0443\u0431\u043B\u0438\u043A\u0430\u0446\u0438\u0438 \u043A\u043E\u043C\u043D\u0430\u0442\u044B.",
+      "3. \u041D\u0430\u043F\u0438\u0448\u0438 \u0432 \u0433\u0440\u0443\u043F\u043F\u0435 /\u0441\u043E\u0437\u0434\u0430\u0442\u044C \u043A\u043E\u043C\u043D\u0430\u0442\u0443.",
+      "",
+      "\u042F \u043E\u0442\u043F\u0440\u0430\u0432\u043B\u044E \u0432 \u0433\u0440\u0443\u043F\u043F\u0443 \u043A\u043D\u043E\u043F\u043A\u0443 \u0434\u043B\u044F \u0432\u0445\u043E\u0434\u0430. \u0412 \u043A\u043E\u043C\u043D\u0430\u0442\u0435 \u0441\u043C\u043E\u0433\u0443\u0442 \u043E\u0431\u0449\u0430\u0442\u044C\u0441\u044F \u0434\u043E 4 \u0443\u0447\u0430\u0441\u0442\u043D\u0438\u043A\u043E\u0432 \u043E\u0434\u043D\u043E\u0432\u0440\u0435\u043C\u0435\u043D\u043D\u043E."
+    ].join("\n");
+    try {
+      const bot = await telegramApi(env, "getMe", {});
+      const keyboard = bot.username ? { inline_keyboard: [[{ text: "\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0431\u043E\u0442\u0430 \u0432 \u0433\u0440\u0443\u043F\u043F\u0443", url: "https://t.me/" + bot.username + "?startgroup=true" }]] } : void 0;
+      await telegramApi(env, "sendMessage", {
+        chat_id: message.chat.id,
+        text: greeting,
+        ...keyboard ? { reply_markup: keyboard } : {}
+      });
+    } catch (error) {
+      console.error("Could not send private start greeting", error);
+      return json({ ok: false, error: "Could not send start message" }, 500);
+    }
     return json({ ok: true });
   }
-  const command = message.text.trim().split(/\s+/)[0].split("@")[0].toLowerCase();
+  if (!["group", "supergroup"].includes(message.chat.type)) return json({ ok: true });
   if (!["/\u0441\u043E\u0437\u0434\u0430\u0442\u044C", "/create_room", "/create"].includes(command)) return json({ ok: true });
   if (command === "/\u0441\u043E\u0437\u0434\u0430\u0442\u044C" && !/^\/создать(?:@\w+)?\s+комнату\b/i.test(message.text.trim())) {
     return json({ ok: true });
