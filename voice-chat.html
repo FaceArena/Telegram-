@@ -778,6 +778,22 @@
       .remote-participant-card { padding-left: 16px !important; padding-right: 16px !important; }
     }
 
+  
+    /* Promote the active share card above the local row without moving live DOM nodes. */
+    .participant-card {
+      display: grid !important;
+      grid-template-columns: minmax(0, 1fr);
+      align-content: start;
+    }
+    .participant-card > .remote-participants { display: contents !important; }
+    .participant-card > .participant-row { order: -1; }
+    .participant-card > .divider { display: none !important; }
+    .participant-card .remote-participant-card.is-screen-sharing { order: -2; }
+    .participant-card .remote-participant-card:not(.is-screen-sharing) { order: 0; }
+    .participant-card .remote-participant-card:not(.is-screen-sharing):first-child .remote-participant {
+      border-top: 1px solid rgba(255,255,255,.075);
+    }
+
   </style>
 </head>
 <body>
