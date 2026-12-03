@@ -76,19 +76,33 @@ var require_runtime = __commonJS({
   }
 });
 
+// worker/src/username/node-buffer-shim.ts
+var node_buffer_shim_exports = {};
+__export(node_buffer_shim_exports, {
+  default: () => node_buffer_shim_default
+});
+var node_buffer_shim_default;
+var init_node_buffer_shim = __esm({
+  "worker/src/username/node-buffer-shim.ts"() {
+    "use strict";
+    init_buffer_shim();
+    init_buffer_shim();
+    node_buffer_shim_default = buffer_shim_exports;
+  }
+});
+
 // worker/src/username/buffer-shim.ts
 var buffer_shim_exports = {};
 __export(buffer_shim_exports, {
   default: () => buffer_shim_default
 });
-import * as nodeBuffer from "node:buffer";
-import * as node_buffer_star from "node:buffer";
 var buffer_shim_default;
 var init_buffer_shim = __esm({
   "worker/src/username/buffer-shim.ts"() {
     "use strict";
-    __reExport(buffer_shim_exports, node_buffer_star);
-    buffer_shim_default = nodeBuffer;
+    init_node_buffer_shim();
+    init_node_buffer_shim();
+    buffer_shim_default = node_buffer_shim_exports;
   }
 });
 
@@ -203,7 +217,7 @@ var require_cifrante_node = __commonJS({
     }) : target, mod));
     var node_crypto = (init_node_crypto_shim(), __toCommonJS(node_crypto_shim_exports));
     node_crypto = __toESM2(node_crypto, 1);
-    var node_buffer = __require("node:buffer");
+    var node_buffer = (init_node_buffer_shim(), __toCommonJS(node_buffer_shim_exports));
     var node_module = __require("node:module");
     var node_zlib = __require("node:zlib");
     node_zlib = __toESM2(node_zlib, 1);
