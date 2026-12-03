@@ -15,7 +15,6 @@ export interface Env {
   APP_ORIGIN: string;
   TELEGRAM_API_ID?: string;
   TELEGRAM_API_HASH?: string;
-  USERNAME_SESSION_ENCRYPTION_KEY?: string;
 }
 
 interface TelegramUpdate {
@@ -91,14 +90,25 @@ function base64UrlToBytes(value: string): Uint8Array {
   return Uint8Array.from(binary, (char) => char.charCodeAt(0));
 }
 
-function usernameSessionKey(env: Env): Uint8Array {
-  const value = env.USERNAME_SESSION_ENCRYPTION_KEY ?? "";
-  if (!/^[a-f0-9]{64}$/i.test(value)) throw new Error("USERNAME_SESSION_ENCRYPTION_KEY must be 64 hex characters");
-  return Uint8Array.from(value.match(/.{2}/g)!, (byte) => parseInt(byte, 16));
+async function usernameSessionKey(env: Env, userId: number): Promise<Uint8Array> {
+  if (!env.BOT_TOKEN) throw new Error("Session encryption is not configured");
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(env.BOT_TOKEN),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const derived = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    new TextEncoder().encode("telegram-username-session:v1:" + userId),
+  );
+  return new Uint8Array(derived);
 }
 
-async function encryptUsernameSession(value: string, env: Env): Promise<string> {
-  const key = await crypto.subtle.importKey("raw", usernameSessionKey(env), { name: "AES-GCM" }, false, ["encrypt"]);
+async function encryptUsernameSession(value: string, env: Env, userId: number): Promise<string> {
+  const key = await crypto.subtle.importKey("raw", await usernameSessionKey(env, userId), { name: "AES-GCM" }, false, ["encrypt"]);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(value));
   const packed = new Uint8Array(iv.length + encrypted.byteLength);
@@ -107,10 +117,10 @@ async function encryptUsernameSession(value: string, env: Env): Promise<string> 
   return bytesToBase64Url(packed);
 }
 
-async function decryptUsernameSession(value: string, env: Env): Promise<string> {
+async function decryptUsernameSession(value: string, env: Env, userId: number): Promise<string> {
   const packed = base64UrlToBytes(value);
   if (packed.length < 29) throw new Error("Invalid encrypted session value");
-  const key = await crypto.subtle.importKey("raw", usernameSessionKey(env), { name: "AES-GCM" }, false, ["decrypt"]);
+  const key = await crypto.subtle.importKey("raw", await usernameSessionKey(env, userId), { name: "AES-GCM" }, false, ["decrypt"]);
   const iv = packed.slice(0, 12);
   const ciphertext = packed.slice(12);
   const decrypted = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ciphertext);
@@ -143,7 +153,7 @@ async function handleUsernameStorage(request: Request, env: Env): Promise<Respon
     if (!/^[a-zA-Z0-9_.:-]{1,128}$/.test(key)) return apiJson(request, env, { error: "Invalid storage key" }, 400);
     try {
       const encrypted = await stub.getUsernameSessionValue(key);
-      return apiJson(request, env, { value: encrypted ? await decryptUsernameSession(encrypted, env) : null });
+      return apiJson(request, env, { value: encrypted ? await decryptUsernameSession(encrypted, env, auth.user.id) : null });
     } catch (error) {
       console.error("Username session read failed", error);
       return apiJson(request, env, { error: "Could not read encrypted session" }, 500);
@@ -157,7 +167,7 @@ async function handleUsernameStorage(request: Request, env: Env): Promise<Respon
       return apiJson(request, env, { error: "Invalid storage payload" }, 400);
     }
     try {
-      const encrypted = await encryptUsernameSession(body.value, env);
+      const encrypted = await encryptUsernameSession(body.value, env, auth.user.id);
       await stub.setUsernameSessionValue(body.key, encrypted);
       return apiJson(request, env, { ok: true });
     } catch (error) {
