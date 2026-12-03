@@ -22,7 +22,7 @@ jobs:
         with:
           node-version: 24
       - run: npm install --prefix worker
-      - run: npx --yes esbuild@0.25.0 worker/src/index.ts --bundle --format=esm --platform=node --banner:js='import { createRequire as __workerCreateRequire } from "node:module"; const require = __workerCreateRequire(import.meta.url);' --alias:buffer=./worker/src/username/buffer-shim.ts --alias:node:buffer=./worker/src/username/node-buffer-shim.ts --alias:node:crypto=./worker/src/username/node-crypto-shim.ts --alias:node:module=./worker/src/username/node-module-shim.ts --alias:node:zlib=./worker/src/username/node-zlib-shim.ts --external:cloudflare:workers --outfile=worker/dist/index.js
+      - run: npx --yes esbuild@0.25.0 worker/src/index.ts --bundle --format=esm --platform=node --banner:js='import { createRequire as __workerCreateRequire } from "node:module"; const require = __workerCreateRequire(import.meta.url);' --alias:node:buffer=./worker/src/username/node-buffer-shim.ts --alias:node:crypto=./worker/src/username/node-crypto-shim.ts --alias:node:module=./worker/src/username/node-module-shim.ts --alias:node:zlib=./worker/src/username/node-zlib-shim.ts --external:cloudflare:workers --outfile=worker/dist/index.js
       - name: Commit compiled Worker bundle
         run: |
           git config user.name "github-actions[bot]"
