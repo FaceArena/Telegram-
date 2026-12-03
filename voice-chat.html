@@ -868,6 +868,64 @@
       }
     }
 
+  
+    /* Compact mobile audio chooser: visible options, no nested dropdowns. */
+    .audio-settings-card {
+      width: min(100%, 360px) !important;
+      max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 28px);
+      overflow-y: auto !important;
+      padding: 14px 13px calc(13px + var(--safe-bottom)) !important;
+      border-radius: 21px !important;
+      background: linear-gradient(145deg, rgba(75,80,90,.78), rgba(29,31,37,.91) 70%) !important;
+      -webkit-backdrop-filter: blur(20px) saturate(145%) !important;
+      backdrop-filter: blur(20px) saturate(145%) !important;
+      border-color: rgba(255,255,255,.15) !important;
+      box-shadow: 0 16px 38px rgba(0,0,0,.34), inset 0 1px 0 rgba(255,255,255,.14) !important;
+    }
+    .audio-settings-title { font-size: 16px !important; }
+    .audio-settings-head { margin-bottom: 8px !important; }
+    .audio-settings-label { margin: 10px 0 6px !important; font-size: 12px !important; }
+    .audio-device-options { display: grid; gap: 5px; }
+    .audio-device-option {
+      width: 100%; min-height: 40px; display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; padding: 8px 11px; border-radius: 11px; text-align: left;
+      color: rgba(255,255,255,.9); font: inherit; font-size: 13px;
+      background: rgba(255,255,255,.055); border: 1px solid rgba(255,255,255,.075);
+      -webkit-tap-highlight-color: transparent;
+    }
+    .audio-device-option:active { background: rgba(255,255,255,.13); }
+    .audio-device-option.is-selected {
+      color: #fff; background: rgba(75,145,245,.19); border-color: rgba(100,165,255,.38);
+    }
+    .audio-device-option-name { min-width: 0; overflow-wrap: anywhere; }
+    .audio-device-check { opacity: 0; color: #8bbcff; font-size: 14px; font-weight: 700; }
+    .audio-device-option.is-selected .audio-device-check { opacity: 1; }
+    .audio-device-options.is-unavailable { opacity: .6; }
+    .audio-device-empty { padding: 9px 10px; color: rgba(255,255,255,.56); font-size: 12px; }
+    .audio-settings-note { margin-top: 9px !important; padding: 8px 9px !important; font-size: 11px !important; }
+    .audio-settings-close { width: 30px !important; height: 30px !important; font-size: 19px !important; }
+    /* Smaller, restrained glass menu for narrow screens. */
+    .room-menu-sheet { padding: calc(var(--safe-top) + 48px) 10px 12px !important; }
+    .room-menu-card {
+      width: min(286px, calc(100vw - 20px)) !important;
+      padding: 4px 0 !important; border-radius: 17px !important;
+      background: linear-gradient(145deg, rgba(76,81,90,.8), rgba(28,30,35,.92) 72%) !important;
+      -webkit-backdrop-filter: blur(19px) saturate(150%) !important;
+      backdrop-filter: blur(19px) saturate(150%) !important;
+      border-color: rgba(255,255,255,.15) !important;
+      box-shadow: 0 15px 36px rgba(0,0,0,.32), inset 0 1px 0 rgba(255,255,255,.14) !important;
+    }
+    .room-menu-item { min-height: 44px !important; gap: 11px !important; padding: 7px 13px !important; font-size: 14px !important; }
+    .room-menu-item.primary-action { min-height: 47px !important; }
+    .room-menu-icon { width: 22px !important; height: 22px !important; flex-basis: 22px !important; }
+    .room-menu-icon svg { width: 20px !important; height: 20px !important; }
+    .room-menu-separator { margin: 3px 12px !important; }
+    @media (max-width: 380px) {
+      .audio-settings-card { width: min(100%, 340px) !important; }
+      .audio-device-option { min-height: 38px; font-size: 12px; }
+      .room-menu-card { width: min(274px, calc(100vw - 20px)) !important; }
+    }
+
   </style>
 </head>
 <body>
@@ -998,15 +1056,15 @@
         <div class="audio-settings-title">Звук и устройства</div>
         <button class="audio-settings-close" id="audioSettingsClose" aria-label="Закрыть">×</button>
       </div>
-      <label class="audio-settings-label" for="microphoneSelect">Микрофон</label>
-      <select class="audio-settings-select" id="microphoneSelect">
-        <option value="">Автоматически (системный микрофон)</option>
-      </select>
-      <label class="audio-settings-label" for="speakerSelect">Звук</label>
-      <select class="audio-settings-select" id="speakerSelect">
-        <option value="">Автоматически (системный выход)</option>
-      </select>
-      <div class="audio-settings-note" id="audioDeviceNote">Список устройств обновляется при подключении и отключении наушников.</div>
+      <section class="audio-device-group">
+        <div class="audio-settings-label">Микрофон</div>
+        <div class="audio-device-options" id="microphoneSelect" role="group" aria-label="Выбор микрофона"></div>
+      </section>
+      <section class="audio-device-group">
+        <div class="audio-settings-label">Звук</div>
+        <div class="audio-device-options" id="speakerSelect" role="group" aria-label="Выбор аудиовыхода"></div>
+      </section>
+      <div class="audio-settings-note" id="audioDeviceNote">Доступные устройства отображаются сразу.</div>
     </div>
   </div>
   <div class="profile-sheet" id="profileSheet" role="dialog" aria-modal="true" aria-label="Профиль участника">
@@ -1653,21 +1711,36 @@
       audioSettingsSheet.classList.remove('show');
     }
 
-    function fillDeviceSelect(select, devices, selectedId, defaultLabel, deviceLabel) {
-      const previous = selectedId;
-      select.replaceChildren(new Option(defaultLabel, ''));
-      devices.forEach((device, index) => {
-        const label = device.label || deviceLabel + ' ' + (index + 1);
-        select.add(new Option(label, device.deviceId));
+    function fillDeviceSelect(container, devices, selectedId, defaultLabel, deviceLabel, kind) {
+      const currentId = selectedId && devices.some(device => device.deviceId === selectedId) ? selectedId : '';
+      container.replaceChildren();
+      const options = [{ id: '', label: defaultLabel }, ...devices.map((device, index) => ({
+        id: device.deviceId, label: device.label || deviceLabel + ' ' + (index + 1)
+      }))];
+      options.forEach(option => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'audio-device-option' + (option.id === currentId ? ' is-selected' : '');
+        button.dataset.deviceId = option.id;
+        button.dataset.deviceKind = kind;
+        button.setAttribute('aria-pressed', option.id === currentId ? 'true' : 'false');
+        button.innerHTML = '<span class="audio-device-option-name"></span><span class="audio-device-check" aria-hidden="true">✓</span>';
+        button.querySelector('.audio-device-option-name').textContent = option.label;
+        container.appendChild(button);
       });
-      select.value = previous && devices.some(device => device.deviceId === previous) ? previous : '';
+      if (!options.length) {
+        const empty = document.createElement('div');
+        empty.className = 'audio-device-empty';
+        empty.textContent = 'Устройства не найдены';
+        container.appendChild(empty);
+      }
     }
 
     async function refreshAudioDevices(requestMicPermission = false) {
       if (!navigator.mediaDevices?.enumerateDevices) {
         audioDeviceNote.textContent = 'Этот браузер не предоставляет список аудиоустройств.';
         microphoneSelect.disabled = true;
-        speakerSelect.disabled = true;
+        speakerSelect.setAttribute('aria-disabled', 'true');
         return;
       }
 
@@ -1692,11 +1765,11 @@
       }
 
       fillDeviceSelect(microphoneSelect, availableAudioInputs, selectedMicDeviceId,
-        'Автоматически (системный микрофон)', 'Микрофон');
+        'Системный микрофон', 'Микрофон', 'audioinput');
       fillDeviceSelect(speakerSelect, availableAudioOutputs, selectedSpeakerDeviceId,
-        'Автоматически (системный выход)', 'Динамик');
-
-      speakerSelect.disabled = !supportsOutputSelection || availableAudioOutputs.length === 0;
+        'Системный выход', 'Динамик', 'audiooutput');
+      speakerSelect.classList.toggle('is-unavailable', !supportsOutputSelection);
+      speakerSelect.setAttribute('aria-disabled', String(!supportsOutputSelection));
       if (!supportsOutputSelection) {
         audioDeviceNote.textContent = 'Переключение динамика из Mini App не поддерживается этим браузером. На iPhone выберите динамик или наушники через Пункт управления → AirPlay / Аудиовыход.';
       } else if (availableAudioOutputs.length === 0) {
@@ -1704,7 +1777,7 @@
       } else {
         audioDeviceNote.textContent = 'Выберите доступный микрофон или выход звука. При подключении или отключении гарнитуры список обновится автоматически.';
       }
-      microphoneSelect.disabled = availableAudioInputs.length === 0;
+      microphoneSelect.classList.toggle('is-unavailable', availableAudioInputs.length === 0);
     }
 
     async function openAudioSettings() {
@@ -1727,35 +1800,44 @@
       if (event.target === audioSettingsSheet) closeAudioSettings();
     });
 
-    microphoneSelect.addEventListener('change', async () => {
-      const nextDeviceId = microphoneSelect.value;
+    async function selectAudioDevice(kind, nextDeviceId) {
+      const isMic = kind === 'audioinput';
+      const container = isMic ? microphoneSelect : speakerSelect;
+      const previousId = isMic ? selectedMicDeviceId : selectedSpeakerDeviceId;
       try {
-        if (liveRoom && !isMuted) {
+        if (kind === 'audiooutput' && !supportsOutputSelection) {
+          showToast('Выход звука переключается в настройках iPhone');
+          return;
+        }
+        if (liveRoom && isMic && !isMuted) {
           if (nextDeviceId) await liveRoom.switchActiveDevice('audioinput', nextDeviceId);
           else if (availableAudioInputs[0]) await liveRoom.switchActiveDevice('audioinput', availableAudioInputs[0].deviceId);
+        } else if (liveRoom && !isMic) {
+          if (nextDeviceId) await liveRoom.switchActiveDevice('audiooutput', nextDeviceId);
+          else if (availableAudioOutputs[0]) await liveRoom.switchActiveDevice('audiooutput', availableAudioOutputs[0].deviceId);
         }
-        selectedMicDeviceId = nextDeviceId;
-        showToast('Микрофон изменён');
+        if (isMic) selectedMicDeviceId = nextDeviceId;
+        else selectedSpeakerDeviceId = nextDeviceId;
+        container.querySelectorAll('.audio-device-option').forEach(button => {
+          const selected = button.dataset.deviceId === nextDeviceId;
+          button.classList.toggle('is-selected', selected);
+          button.setAttribute('aria-pressed', String(selected));
+        });
+        showToast(isMic ? 'Микрофон изменён' : 'Звук изменён');
       } catch (error) {
-        microphoneSelect.value = selectedMicDeviceId;
-        showToast('Не удалось переключить микрофон');
+        if (isMic) selectedMicDeviceId = previousId;
+        else selectedSpeakerDeviceId = previousId;
+        refreshAudioDevices(false).catch(() => {});
+        showToast(isMic ? 'Не удалось переключить микрофон' : 'Не удалось переключить звук');
       }
+    }
+    microphoneSelect.addEventListener('click', event => {
+      const button = event.target.closest('.audio-device-option');
+      if (button) selectAudioDevice('audioinput', button.dataset.deviceId || '');
     });
-
-    speakerSelect.addEventListener('change', async () => {
-      const nextDeviceId = speakerSelect.value;
-      try {
-        if (nextDeviceId && !supportsOutputSelection) throw new Error('Output selection is not supported');
-        if (liveRoom && nextDeviceId) await liveRoom.switchActiveDevice('audiooutput', nextDeviceId);
-        else if (liveRoom && !nextDeviceId && availableAudioOutputs[0]) {
-          await liveRoom.switchActiveDevice('audiooutput', availableAudioOutputs[0].deviceId);
-        }
-        selectedSpeakerDeviceId = nextDeviceId;
-        showToast(nextDeviceId ? 'Выход звука изменён' : 'Используется системный выход');
-      } catch (error) {
-        speakerSelect.value = selectedSpeakerDeviceId;
-        showToast('Не удалось переключить вывод. Используйте системный выбор аудиовыхода.');
-      }
+    speakerSelect.addEventListener('click', event => {
+      const button = event.target.closest('.audio-device-option');
+      if (button) selectAudioDevice('audiooutput', button.dataset.deviceId || '');
     });
 
     if (navigator.mediaDevices?.addEventListener) {
