@@ -1,5 +1,7 @@
 // Static Node module import supports createRequire in the Worker's new module registry.
-import * as nativeModule from "module";
+import nativeModule from "module";
 
-export * from "module";
+export const createRequire = nativeModule.createRequire;
+export const builtinModules = nativeModule.builtinModules;
+export const isBuiltin = nativeModule.isBuiltin;
 export default nativeModule;
