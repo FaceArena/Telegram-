@@ -41088,7 +41088,17 @@ async function checkTelegramUsernames(session, apiId, apiHash, candidates) {
   }
 }
 async function authorizeTelegramByQr(apiId, apiHash, onQr, onPassword) {
-  const client = createTelegramClient("", apiId, apiHash);
+  const session = new import_sessions.StringSession("");
+  const numericApiId = Number(apiId);
+  if (!Number.isInteger(numericApiId) || numericApiId <= 0 || !apiHash) {
+    throw new Error("TELEGRAM_API_CREDENTIALS_INVALID");
+  }
+  const client = new import_telegram.TelegramClient(session, numericApiId, apiHash, {
+    connectionRetries: 2,
+    requestRetries: 1,
+    useWSS: false,
+    floodSleepThreshold: 0
+  });
   await client.connect();
   try {
     await client.signInUserWithQrCode(
@@ -41104,7 +41114,7 @@ async function authorizeTelegramByQr(apiId, apiHash, onQr, onPassword) {
         onError: async () => true
       }
     );
-    return client.session.save();
+    return session.save();
   } finally {
     await client.disconnect().catch(() => void 0);
   }
@@ -41113,6 +41123,10 @@ async function authorizeTelegramByQr(apiId, apiHash, onQr, onPassword) {
 // worker/src/rooms/RoomCoordinator.ts
 var RoomCoordinator = class extends DurableObject {
   roomEnv;
+  usernameAuthStatus = { status: "not_started" };
+  usernameAuthTask;
+  pendingUsernamePassword;
+  usernameCheckQueue = Promise.resolve();
   constructor(ctx, env) {
     super(ctx, env);
     this.roomEnv = env;
@@ -41860,14 +41874,14 @@ async function handleUsernameAdminRequest(request, env, path) {
       return json({ error: "Invalid password" }, 400);
     }
     try {
-      service.submitUsernameTwoFactorPassword(body.password);
+      await service.submitUsernameTwoFactorPassword(body.password);
       return json({ ok: true });
     } catch {
       return json({ error: "Two-factor password is not requested" }, 409);
     }
   }
   if (path === "/api/admin/username-auth/qr.svg" && request.method === "GET") {
-    const status = service.getUsernameQrAuthorizationStatus();
+    const status = await service.getUsernameQrAuthorizationStatus();
     if (status.status !== "waiting_qr" || !status.qrUrl || (status.expires ?? 0) * 1e3 < Date.now()) {
       return new Response("QR expired", { status: 404 });
     }
