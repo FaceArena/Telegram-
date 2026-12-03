@@ -29,7 +29,7 @@ button{border:0;border-radius:12px;padding:13px 15px;font:600 14px inherit;curso
 <main>
   <div class="brand"><div class="mark">U</div><div><b>Username Search</b><small>Проверка через Telegram MTProto</small></div></div>
   <h1>Найди свободный username</h1>
-  <p class="lead">Проверка доступности напрямую через Telegram. Авторизация остаётся в этом браузере.</p>
+  <p class="lead">Проверка доступности напрямую через Telegram. Сессия хранится зашифрованной на сервере.</p>
 
   <section class="card" id="authCard">
     <div class="topline"><p class="card-title">Подключение Telegram</p><span id="accountLabel" class="account"></span></div>
@@ -72,7 +72,7 @@ button{border:0;border-radius:12px;padding:13px 15px;font:600 14px inherit;curso
     <p class="note">Проверка выполняется по одному username через account.checkUsername. Telegram может ограничивать частые запросы; поиск остановится при лимите. Доступность может измениться до момента установки ника.</p>
   </section>
 
-  <p class="note">Код входа и пароль 2FA вводятся только в этом окне и не отправляются боту. Сессия хранится локально в хранилище браузера; не используй общий или чужой телефон. Для удаления сессии нажми «Отключить аккаунт».</p>
+  <p class="note">Код входа и пароль 2FA вводятся только в этом окне и не отправляются боту. Сессия хранится на сервере в зашифрованном виде и привязана к твоему Telegram ID. Не вводи данные на чужом устройстве. Для удаления сессии нажми «Отключить аккаунт».</p>
 </main>
 <script type="module">
 const WORKER = "https://telegram-voice-rooms.featuresfaded.workers.dev";
@@ -81,17 +81,35 @@ if (tg) { tg.ready(); tg.expand(); }
 const $ = (id) => document.getElementById(id);
 const setStatus = (id, text, kind) => { const el=$(id); el.textContent=text; el.className="status"+(kind?" "+kind:""); };
 let mtproto=null, phoneCodeHash="", phoneNumber="", activeFilter="5", stopped=false, checking=false;
-let MTProtoCtor=null;
+let MTProtoCtor=null, remoteStorage=null, apiConfigCache=null;
 
 function telegramInitData(){ return tg && tg.initData ? tg.initData : ""; }
 async function loadApiConfig(){
+  if(apiConfigCache) return apiConfigCache;
   const initData=telegramInitData();
   if(!initData) throw new Error("Открой страницу кнопкой «Поиск username» в личном чате бота. Обычная ссылка не передаёт подтверждение Telegram.");
   const response=await fetch(WORKER+"/api/username/config",{headers:{"X-Telegram-Init-Data":initData},cache:"no-store"});
   const data=await response.json();
   if(!response.ok) throw new Error(data.error||"Не удалось проверить запуск Telegram.");
   if(!Number.isInteger(data.apiId)||!data.apiHash) throw new Error("MTProto API не настроен.");
+  apiConfigCache=data;
   return data;
+}
+class RemoteStorage {
+  constructor(initData){this.initData=initData;}
+  async request(method,key,value){
+    const url=new URL(WORKER+"/api/username/session");
+    if(key)url.searchParams.set("key",key);
+    const options={method,headers:{"X-Telegram-Init-Data":this.initData}};
+    if(method==="POST"){options.headers["Content-Type"]="application/json";options.body=JSON.stringify({key,value});}
+    const response=await fetch(url.toString(),options);
+    const data=await response.json();
+    if(!response.ok)throw new Error(data.error||"Не удалось сохранить сессию Telegram.");
+    return data;
+  }
+  async set(key,value){await this.request("POST",key,String(value));}
+  async get(key){const data=await this.request("GET",key);return data.value===undefined?null:data.value;}
+  async clear(){await this.request("DELETE","");}
 }
 async function ensureClient(){
   if(mtproto) return mtproto;
@@ -100,7 +118,8 @@ async function ensureClient(){
     MTProtoCtor=mod.default||mod.MTProto||mod;
   }
   const cfg=await loadApiConfig();
-  mtproto=new MTProtoCtor({api_id:cfg.apiId,api_hash:cfg.apiHash});
+  remoteStorage=new RemoteStorage(telegramInitData());
+  mtproto=new MTProtoCtor({api_id:cfg.apiId,api_hash:cfg.apiHash,storageOptions:{instance:remoteStorage}});
   return mtproto;
 }
 function errorText(error){
@@ -168,7 +187,7 @@ $("checkPassword").onclick=async()=>{
 $("logout").onclick=async()=>{
   $("logout").disabled=true;
   try{await mtproto.call("auth.logOut");}catch{}
-  for(const key of Object.keys(localStorage)){if(/mtproto|telegram/i.test(key))localStorage.removeItem(key);}
+  try{if(remoteStorage)await remoteStorage.clear();}catch{}
   mtproto=null;location.reload();
 };
 document.querySelectorAll("[data-filter]").forEach(btn=>btn.onclick=()=>{
