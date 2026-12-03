@@ -165,7 +165,7 @@ async function handleTelegramWebhook(request: Request, env: Env): Promise<Respon
     }
     const searchStub = await usernameSearchStub(env, message.from.id);
     const mode = await searchStub.getUsernameSearchMode(String(message.from.id));
-    if (mode === "word") {
+    if (mode === "word" || mode?.startsWith("word:")) {
       try {
         const translated = await translateSearchWord(message.text.trim());
         await telegramApi(env, "sendMessage", { chat_id: message.chat.id, text: "Перевод: " + translated + ". Проверяю варианты…" });
