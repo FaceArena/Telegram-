@@ -130,6 +130,12 @@ var RoomCoordinator = class extends DurableObject {
       this.ctx.storage.sql.exec(
         "CREATE TABLE IF NOT EXISTS username_session_values (storage_key TEXT PRIMARY KEY, encrypted_value TEXT NOT NULL, updated_at INTEGER NOT NULL)"
       );
+      this.ctx.storage.sql.exec(
+        "CREATE TABLE IF NOT EXISTS username_search_state (user_id TEXT PRIMARY KEY, mode TEXT NOT NULL, updated_at INTEGER NOT NULL)"
+      );
+      this.ctx.storage.sql.exec(
+        "CREATE TABLE IF NOT EXISTS username_search_seen (user_id TEXT NOT NULL, username TEXT NOT NULL, shown_at INTEGER NOT NULL, PRIMARY KEY(user_id, username))"
+      );
     });
   }
   async getUsernameSessionValue(key) {
@@ -153,6 +159,39 @@ var RoomCoordinator = class extends DurableObject {
     } else {
       this.ctx.storage.sql.exec("DELETE FROM username_session_values");
     }
+  }
+  async getUsernameSearchMode(userId) {
+    const row = this.ctx.storage.sql.exec(
+      "SELECT mode FROM username_search_state WHERE user_id = ?",
+      userId
+    ).toArray()[0];
+    return row?.mode ?? null;
+  }
+  async setUsernameSearchMode(userId, mode) {
+    if (mode === null) {
+      this.ctx.storage.sql.exec("DELETE FROM username_search_state WHERE user_id = ?", userId);
+      return;
+    }
+    this.ctx.storage.sql.exec(
+      "INSERT INTO username_search_state (user_id, mode, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET mode = excluded.mode, updated_at = excluded.updated_at",
+      userId,
+      mode,
+      Date.now()
+    );
+  }
+  async getSeenUsernames(userId) {
+    return this.ctx.storage.sql.exec(
+      "SELECT username FROM username_search_seen WHERE user_id = ? ORDER BY shown_at DESC LIMIT 5000",
+      userId
+    ).toArray().map((row) => row.username);
+  }
+  async markUsernameSeen(userId, username) {
+    this.ctx.storage.sql.exec(
+      "INSERT INTO username_search_seen (user_id, username, shown_at) VALUES (?, ?, ?) ON CONFLICT(user_id, username) DO NOTHING",
+      userId,
+      username.toLowerCase(),
+      Date.now()
+    );
   }
   async createRoom(input) {
     const existing = this.ctx.storage.sql.exec(
