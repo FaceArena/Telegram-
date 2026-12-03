@@ -902,36 +902,9 @@
     .audio-device-option.is-selected .audio-device-check { opacity: 1; }
     .audio-device-options.is-unavailable { opacity: .6; }
     .audio-device-empty { padding: 9px 10px; color: rgba(255,255,255,.56); font-size: 12px; }
-    .participant-volume-sheet {
-      position:fixed; inset:0; z-index:120; display:flex; align-items:center; justify-content:center;
-      padding:20px; background:rgba(0,0,0,.42); opacity:0; visibility:hidden;
-      transition:opacity .18s ease, visibility .18s ease;
-      -webkit-backdrop-filter:blur(3px); backdrop-filter:blur(3px);
-    }
-    .participant-volume-sheet.show { opacity:1; visibility:visible; }
-    .participant-volume-card {
-      width:min(320px,100%); padding:17px 18px 15px; border-radius:16px;
-      background:rgba(35,35,35,.97); border:1px solid rgba(255,255,255,.09);
-      box-shadow:0 16px 48px rgba(0,0,0,.48); transform:scale(.96) translateY(5px);
-      transition:transform .18s cubic-bezier(.2,.8,.2,1);
-    }
-    .participant-volume-sheet.show .participant-volume-card { transform:scale(1) translateY(0); }
-    .participant-volume-header { display:flex; align-items:center; justify-content:space-between; min-height:28px; }
-    .participant-volume-heading { font-size:16px; font-weight:600; letter-spacing:-.2px; }
-    .participant-volume-close {
-      width:28px; height:28px; border:0; border-radius:50%; color:#aaa;
-      background:rgba(255,255,255,.08); font:24px/1 -apple-system,BlinkMacSystemFont,sans-serif;
-    }
-    .participant-volume-person { display:flex; align-items:center; gap:10px; margin:18px 0 17px; min-width:0; }
-    .participant-volume-avatar {
-      width:40px; height:40px; flex:0 0 40px; display:grid; place-items:center;
-      overflow:hidden; border-radius:50%; background:#3390ec; font-size:16px; font-weight:600;
-    }
-    .participant-volume-avatar img { width:100%; height:100%; object-fit:cover; }
-    .participant-volume-name { min-width:0; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:15px; }
-    .participant-volume-value { color:#8e8e93; font-size:14px; font-variant-numeric:tabular-nums; }
-    .participant-volume-slider { display:block; width:100%; height:28px; margin:0; accent-color:#3390ec; touch-action:pan-y; }
-    .participant-volume-scale { display:flex; justify-content:space-between; margin-top:1px; color:#858585; font-size:11px; }
+    .remote-volume-slider { width:100%; height:28px; margin:0; accent-color:#78aefb; }
+    .audio-volume-hint { margin-top:3px; color:rgba(255,255,255,.48); font-size:11px; line-height:1.35; }
+    #remoteVolumeValue { float:right; color:rgba(255,255,255,.62); font-variant-numeric:tabular-nums; }
     .audio-settings-note { margin-top: 9px !important; padding: 8px 9px !important; font-size: 11px !important; }
     .audio-settings-close { width: 30px !important; height: 30px !important; font-size: 19px !important; }
     /* Smaller, restrained glass menu for narrow screens. */
@@ -1094,22 +1067,12 @@
         <div class="audio-settings-label">Вывод звука</div>
         <div class="audio-device-options" id="speakerSelect" role="group" aria-label="Выбор аудиовыхода"></div>
       </section>
+      <section class="audio-device-group">
+        <div class="audio-settings-label">Громкость собеседников <span id="remoteVolumeValue">100%</span></div>
+        <input class="remote-volume-slider" id="remoteVolume" type="range" min="0" max="100" value="100" step="1" aria-label="Громкость собеседников">
+        <div class="audio-volume-hint">Уменьшите громкость или выберите «Наушник iPhone», если он доступен в списке выше.</div>
+      </section>
       <div class="audio-settings-note" id="audioDeviceNote">Доступные устройства отображаются сразу.</div>
-    </div>
-  </div>
-  <div class="participant-volume-sheet" id="participantVolumeSheet" role="dialog" aria-modal="true" aria-label="Громкость участника">
-    <div class="participant-volume-card">
-      <div class="participant-volume-header">
-        <div class="participant-volume-heading">Громкость</div>
-        <button class="participant-volume-close" id="participantVolumeClose" type="button" aria-label="Закрыть">×</button>
-      </div>
-      <div class="participant-volume-person">
-        <div class="participant-volume-avatar" id="participantVolumeAvatar"></div>
-        <div class="participant-volume-name" id="participantVolumeName">Участник</div>
-        <div class="participant-volume-value" id="participantVolumeValue">100%</div>
-      </div>
-      <input class="participant-volume-slider" id="participantVolumeSlider" type="range" min="0" max="200" value="100" step="1" aria-label="Громкость участника">
-      <div class="participant-volume-scale"><span>0%</span><span>200%</span></div>
     </div>
   </div>
   <div class="profile-sheet" id="profileSheet" role="dialog" aria-modal="true" aria-label="Профиль участника">
@@ -1538,78 +1501,7 @@
       return { card, videoWrap };
     }
 
-    // Telegram-style long press opens a per-participant playback volume control.
-    let participantPressTimer = null;
-    let suppressParticipantClickUntil = 0;
-    function openParticipantVolume(id) {
-      const item = remoteNodes.get(String(id));
-      if (!item) return;
-      const profile = participantProfiles.get(String(id));
-      const name = profile?.displayName || item.card.querySelector('.participant-name')?.textContent || 'Участник';
-      const value = Math.round((participantVolumes.has(String(id)) ? participantVolumes.get(String(id)) : 1) * 100);
-      activeVolumeParticipantId = String(id);
-      participantVolumeName.textContent = name;
-      participantVolumeValue.textContent = value + '%';
-      participantVolumeSlider.value = String(value);
-      const profilePhoto = profile?.photoUrl;
-      participantVolumeAvatar.replaceChildren();
-      if (profilePhoto) {
-        const image = document.createElement('img');
-        image.alt = '';
-        image.src = profilePhoto;
-        participantVolumeAvatar.appendChild(image);
-      } else {
-        participantVolumeAvatar.textContent = getInitials(name);
-      }
-      participantVolumeSheet.classList.add('show');
-      haptic();
-    }
-    function closeParticipantVolume() {
-      participantVolumeSheet.classList.remove('show');
-      activeVolumeParticipantId = null;
-    }
-    participantVolumeSlider.addEventListener('input', () => {
-      if (!activeVolumeParticipantId) return;
-      const volume = Math.max(0, Math.min(2, Number(participantVolumeSlider.value) / 100));
-      participantVolumes.set(activeVolumeParticipantId, volume);
-      participantVolumeValue.textContent = Math.round(volume * 100) + '%';
-      if (remoteAudioContext && remoteAudioContext.state === 'suspended') remoteAudioContext.resume().catch(() => {});
-      remoteAudioTracks.forEach(playback => {
-        if (playback.participantId !== activeVolumeParticipantId) return;
-        playback.gain.gain.setTargetAtTime(volume, remoteAudioContext.currentTime, 0.025);
-      });
-    });
-    document.getElementById('participantVolumeClose').addEventListener('click', closeParticipantVolume);
-    participantVolumeSheet.addEventListener('click', event => {
-      if (event.target === participantVolumeSheet) closeParticipantVolume();
-    });
-    document.addEventListener('keydown', event => {
-      if (event.key === 'Escape' && participantVolumeSheet.classList.contains('show')) closeParticipantVolume();
-    });
-    remoteParticipantsEl.addEventListener('pointerdown', event => {
-      const row = event.target.closest('.remote-participant');
-      if (!row || event.target.closest('button')) return;
-      const id = String(row.dataset.participantId || '');
-      if (!id) return;
-      window.clearTimeout(participantPressTimer);
-      participantPressTimer = window.setTimeout(() => {
-        suppressParticipantClickUntil = Date.now() + 700;
-        openParticipantVolume(id);
-      }, 520);
-    });
-    ['pointerup', 'pointercancel', 'pointerleave'].forEach(type => {
-      remoteParticipantsEl.addEventListener(type, () => window.clearTimeout(participantPressTimer), true);
-    });
-    remoteParticipantsEl.addEventListener('contextmenu', event => {
-      if (event.target.closest('.remote-participant')) event.preventDefault();
-    });
-
     remoteParticipantsEl.addEventListener('click', event => {
-      if (Date.now() < suppressParticipantClickUntil) {
-        event.preventDefault();
-        event.stopPropagation();
-        return;
-      }
       const row = event.target.closest('.remote-participant');
       if (!row) return;
       const card = row.closest('.remote-participant-card');
@@ -1684,9 +1576,7 @@
           const source = remoteAudioContext.createMediaStreamSource(new MediaStream([track.mediaStreamTrack]));
           const gain = remoteAudioContext.createGain();
           const destination = remoteAudioContext.createMediaStreamDestination();
-          const participantId = String(participant.identity);
-          const participantVolume = participantVolumes.has(participantId) ? participantVolumes.get(participantId) : 1;
-          gain.gain.value = participantVolume;
+          gain.gain.value = remotePlaybackVolume;
           source.connect(gain);
           gain.connect(destination);
           element = document.createElement('audio');
@@ -1695,7 +1585,7 @@
           element.playsInline = true;
           element.srcObject = destination.stream;
           document.body.appendChild(element);
-          remoteAudioTracks.set(track, { source, gain, destination, element, participantId: String(participant.identity) });
+          remoteAudioTracks.set(track, { source, gain, destination, element });
           if (selectedSpeakerDeviceId && supportsOutputSelection) {
             element.setSinkId(selectedSpeakerDeviceId).catch(() => {});
           }
@@ -1932,13 +1822,9 @@
     const microphoneSelect = document.getElementById('microphoneSelect');
     const speakerSelect = document.getElementById('speakerSelect');
     const audioDeviceNote = document.getElementById('audioDeviceNote');
-    const participantVolumeSheet = document.getElementById('participantVolumeSheet');
-    const participantVolumeSlider = document.getElementById('participantVolumeSlider');
-    const participantVolumeValue = document.getElementById('participantVolumeValue');
-    const participantVolumeName = document.getElementById('participantVolumeName');
-    const participantVolumeAvatar = document.getElementById('participantVolumeAvatar');
-    const participantVolumes = new Map();
-    let activeVolumeParticipantId = null;
+    const remoteVolume = document.getElementById('remoteVolume');
+    const remoteVolumeValue = document.getElementById('remoteVolumeValue');
+    let remotePlaybackVolume = 1;
     const remoteAudioTracks = new Map();
     let remoteAudioContext = null;
     const supportsOutputSelection = typeof HTMLMediaElement !== 'undefined'
@@ -2054,6 +1940,17 @@
       }
     }, true);
 
+    remoteVolume.addEventListener('input', () => {
+      remotePlaybackVolume = Math.max(0, Math.min(1, Number(remoteVolume.value) / 100));
+      remoteVolumeValue.textContent = remoteVolume.value + '%';
+      remoteAudioTracks.forEach(playback => {
+        playback.gain.gain.setTargetAtTime(
+          remotePlaybackVolume,
+          remoteAudioContext.currentTime,
+          0.025
+        );
+      });
+    });
 
     async function selectAudioDevice(kind, nextDeviceId) {
       const isMic = kind === 'audioinput';
