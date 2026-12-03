@@ -1563,17 +1563,33 @@
       });
       room.on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
         const item = renderRemoteParticipant(participant);
-        const element = track.attach();
+        let element;
         if (track.kind === Track.Kind.Audio) {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          if (!AudioContextClass) {
+            showToast('Управление громкостью недоступно в этом браузере');
+            return;
+          }
+          if (!remoteAudioContext || remoteAudioContext.state === 'closed') {
+            remoteAudioContext = new AudioContextClass();
+          }
+          const source = remoteAudioContext.createMediaStreamSource(new MediaStream([track.mediaStreamTrack]));
+          const gain = remoteAudioContext.createGain();
+          const destination = remoteAudioContext.createMediaStreamDestination();
+          gain.gain.value = remotePlaybackVolume;
+          source.connect(gain);
+          gain.connect(destination);
+          element = document.createElement('audio');
           element.className = 'remote-audio';
           element.autoplay = true;
-          element.muted = false;
+          element.playsInline = true;
+          element.srcObject = destination.stream;
           document.body.appendChild(element);
-          remoteAudioTracks.add(track);
-          track.setVolume(remotePlaybackVolume);
+          remoteAudioTracks.set(track, { source, gain, destination, element });
           if (selectedSpeakerDeviceId && supportsOutputSelection) {
-            track.setSinkId(selectedSpeakerDeviceId).catch(() => {});
+            element.setSinkId(selectedSpeakerDeviceId).catch(() => {});
           }
+          remoteAudioContext.resume().catch(() => {});
           element.play?.().catch(() => showToast('Нажмите на экран, чтобы включить звук'));
         } else if (track.kind === Track.Kind.Video) {
           if (publication.source === Track.Source.ScreenShare) {
@@ -1687,10 +1703,6 @@
         liveRoom = new Room({ adaptiveStream: true, dynacast: true });
         bindLiveKitEvents(liveRoom, RoomEvent, Track);
         await liveRoom.connect(payload.serverUrl, payload.token, { autoSubscribe: true });
-        if (selectedSpeakerDeviceId && supportsOutputSelection) {
-          try { await liveRoom.switchActiveDevice('audiooutput', selectedSpeakerDeviceId); }
-          catch (error) { showToast('Не удалось применить выбранный выход звука'); }
-        }
         reconnectAttempts = 0;
         participantCount = liveRoom.remoteParticipants.size + 1;
         updateParticipantCount();
