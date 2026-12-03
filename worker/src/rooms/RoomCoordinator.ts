@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { removeParticipantFromLiveKit } from "../livekit/jwt";
+import { authorizeTelegramByQr, checkTelegramUsernames, decryptTelegramSession, encryptTelegramSession } from "../username/telegram";
 
 export interface RoomParticipant extends Record<string, string | number | null | ArrayBuffer> {
   userId: string;
@@ -89,6 +90,65 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
     } else {
       this.ctx.storage.sql.exec("DELETE FROM username_session_values");
     }
+  }
+
+  async startUsernameQrAuthorization(): Promise<{ status: string }> {
+    if (this.usernameAuthTask) return { status: this.usernameAuthStatus.status };
+    const existing = await this.getUsernameSessionValue("telegram_service");
+    if (existing) return { status: "session_exists" };
+
+    this.usernameAuthStatus = { status: "connecting" };
+    this.usernameAuthTask = authorizeTelegramByQr(
+      this.roomEnv.TELEGRAM_API_ID,
+      this.roomEnv.TELEGRAM_API_HASH,
+      async (qr) => {
+        this.usernameAuthStatus = { status: "waiting_qr", qrUrl: qr.url, expires: qr.expires };
+      },
+      async (hint) => {
+        this.usernameAuthStatus = { status: "password_required", hint: hint ?? "" };
+        return await new Promise<string>((resolve) => { this.pendingUsernamePassword = resolve; });
+      },
+    ).then(async (session) => {
+      const encrypted = await encryptTelegramSession(session, this.roomEnv.TELEGRAM_API_HASH);
+      await this.setUsernameSessionValue("telegram_service", encrypted);
+      this.usernameAuthStatus = { status: "authorized" };
+    }).catch((error) => {
+      this.usernameAuthStatus = {
+        status: "error",
+        error: error instanceof Error ? error.message : "TELEGRAM_AUTH_FAILED",
+      };
+    }).finally(() => {
+      this.pendingUsernamePassword = undefined;
+      this.usernameAuthTask = undefined;
+    });
+    return { status: this.usernameAuthStatus.status };
+  }
+
+  getUsernameQrAuthorizationStatus(): { status: string; qrUrl?: string; expires?: number; hint?: string; error?: string } {
+    return { ...this.usernameAuthStatus };
+  }
+
+  submitUsernameTwoFactorPassword(password: string): void {
+    if (!this.pendingUsernamePassword || !password) throw new Error("TWO_FACTOR_NOT_REQUESTED");
+    const resolve = this.pendingUsernamePassword;
+    this.pendingUsernamePassword = undefined;
+    resolve(password);
+  }
+
+  async checkTelegramUsernames(candidates: string[]): Promise<string | null> {
+    const run = this.usernameCheckQueue.then(async () => {
+      const encrypted = await this.getUsernameSessionValue("telegram_service");
+      if (!encrypted) throw new Error("TELEGRAM_SESSION_NOT_AUTHORIZED");
+      const session = await decryptTelegramSession(encrypted, this.roomEnv.TELEGRAM_API_HASH);
+      return checkTelegramUsernames(
+        session,
+        this.roomEnv.TELEGRAM_API_ID,
+        this.roomEnv.TELEGRAM_API_HASH,
+        candidates,
+      );
+    });
+    this.usernameCheckQueue = run.then(() => undefined, () => undefined);
+    return run;
   }
 
 
