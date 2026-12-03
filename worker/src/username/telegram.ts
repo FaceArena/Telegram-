@@ -90,7 +90,6 @@ export async function authorizeTelegramByQr(
   const client = new TelegramClient(session, numericApiId, apiHash, {
     connectionRetries: 2,
     requestRetries: 1,
-    useWSS: false,
     floodSleepThreshold: 0,
   });
   await client.connect();
