@@ -926,17 +926,7 @@
       .room-menu-card { width: min(274px, calc(100vw - 20px)) !important; }
     }
 
-  
-    /* Audio is routed by iOS; keep the legacy sheet compact and unused on iPhone. */
-    .audio-settings-card {
-      width: min(100%, 300px) !important;
-      padding: 11px !important;
-      border-radius: 17px !important;
-    }
-    .audio-settings-title { font-size: 15px !important; }
-    .audio-settings-note { font-size: 11px !important; margin-top: 6px !important; }
-
-</style>
+  </style>
 </head>
 <body>
   <div class="app">
@@ -1800,36 +1790,10 @@
       }
     }
 
-    async function openSystemAudioPicker() {
-      haptic();
-      const mediaDevices = navigator.mediaDevices;
-      // Browsers that expose the native output-device chooser get their own system dialog.
-      if (typeof mediaDevices?.selectAudioOutput === 'function') {
-        try {
-          const device = await mediaDevices.selectAudioOutput(
-            selectedSpeakerDeviceId ? { deviceId: selectedSpeakerDeviceId } : undefined
-          );
-          if (liveRoom && device?.deviceId) {
-            await liveRoom.switchActiveDevice('audiooutput', device.deviceId);
-          }
-          selectedSpeakerDeviceId = device?.deviceId || '';
-          showToast('Системный аудиовыход выбран');
-        } catch (error) {
-          if (error?.name !== 'NotAllowedError' && error?.name !== 'AbortError') {
-            showToast('Не удалось открыть выбор аудиовыхода');
-          }
-        }
-        return;
-      }
-      // iOS Safari and Telegram Mini Apps do not expose Apple's native route-picker API.
-      // iOS itself owns speaker/headphone routing; never imitate it with a fake in-app list.
-      showToast('Выберите динамик или AirPods в Пункте управления iPhone');
-    }
-
-    document.getElementById('soundBtn').setAttribute('aria-label', 'Выбор системного аудиовыхода');
+    document.getElementById('soundBtn').setAttribute('aria-label', 'Настройки звука и устройств');
     document.getElementById('soundBtn').addEventListener('click', () => {
       anim('sound', 'a-bob');
-      openSystemAudioPicker();
+      openAudioSettings();
     });
     document.getElementById('audioSettingsClose').addEventListener('click', closeAudioSettings);
     audioSettingsSheet.addEventListener('click', event => {
