@@ -27,7 +27,7 @@ Set these as Worker secrets/variables (never commit real values):
 | `MINI_APP_URL` | Variable | Base Telegram Mini App link, e.g. `https://t.me/YourBot/voice` |
 | `LIVEKIT_URL` | Variable | LiveKit WebSocket URL, e.g. `wss://your-project.livekit.cloud` |
 | `APP_ORIGIN` | Variable | Exact HTTPS origin hosting the Mini App |
-| `USERNAME_CHECKER_URL` | Variable | Optional private verifier endpoint; must return `{ \"available\": true }` only after a Telegram-authenticated availability check |
+| `USERNAME_CHECKER_URL` | Variable | Optional private verifier endpoint; must return `{ | `TELEGRAM_API_ID` | Secret | Telegram application API ID |\n| `TELEGRAM_API_HASH` | Secret | Telegram application API Hash |\n| `USERNAME_ADMIN_KEY` | Secret | Private key for one-time service-account QR authorization |\n"available\": true }` only after a Telegram-authenticated availability check |
 
 LiveKit participant tokens are short-lived (10 minutes); LiveKit Cloud refreshes tokens for connected participants, and the Worker revokes tokens when a participant leaves. The bot must be an administrator in each group for reliable `getChatMember` checks. Grant only the permissions needed to post messages and inspect membership.
 
