@@ -902,9 +902,6 @@
     .audio-device-option.is-selected .audio-device-check { opacity: 1; }
     .audio-device-options.is-unavailable { opacity: .6; }
     .audio-device-empty { padding: 9px 10px; color: rgba(255,255,255,.56); font-size: 12px; }
-    .remote-volume-slider { width:100%; height:28px; margin:0; accent-color:#78aefb; }
-    .audio-volume-hint { margin-top:3px; color:rgba(255,255,255,.48); font-size:11px; line-height:1.35; }
-    #remoteVolumeValue { float:right; color:rgba(255,255,255,.62); font-variant-numeric:tabular-nums; }
     .audio-settings-note { margin-top: 9px !important; padding: 8px 9px !important; font-size: 11px !important; }
     .audio-settings-close { width: 30px !important; height: 30px !important; font-size: 19px !important; }
     /* Smaller, restrained glass menu for narrow screens. */
@@ -1077,11 +1074,6 @@
       <section class="audio-device-group">
         <div class="audio-settings-label">Вывод звука</div>
         <div class="audio-device-options" id="speakerSelect" role="group" aria-label="Выбор аудиовыхода"></div>
-      </section>
-      <section class="audio-device-group">
-        <div class="audio-settings-label">Громкость собеседников <span id="remoteVolumeValue">100%</span></div>
-        <input class="remote-volume-slider" id="remoteVolume" type="range" min="0" max="100" value="100" step="1" aria-label="Громкость собеседников">
-        <div class="audio-volume-hint">Уменьшите громкость или выберите «Наушник iPhone», если он доступен в списке выше.</div>
       </section>
       <div class="audio-settings-note" id="audioDeviceNote">Доступные устройства отображаются сразу.</div>
     </div>
@@ -1595,7 +1587,6 @@
           if (selectedSpeakerDeviceId && supportsOutputSelection) {
             element.setSinkId(selectedSpeakerDeviceId).catch(() => {});
           }
-          remoteAudioContext.resume().catch(() => {});
           element.play?.().catch(() => showToast('Нажмите на экран, чтобы включить звук'));
         } else if (track.kind === Track.Kind.Video) {
           if (publication.source === Track.Source.ScreenShare) {
