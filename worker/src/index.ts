@@ -15,7 +15,8 @@ export interface Env {
   LIVEKIT_API_SECRET: string;
   APP_ORIGIN: string;
   TELEGRAM_API_ID: string;
-  TELEGRAM_API_HASH: string;\n  USERNAME_ADMIN_KEY: string;
+  TELEGRAM_API_HASH: string;
+  USERNAME_ADMIN_KEY: string;
 }
 
 interface TelegramUpdate {
