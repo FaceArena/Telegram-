@@ -276,14 +276,14 @@ async function handleUsernameAdminRequest(request: Request, env: Env, path: stri
       return json({ error: "Invalid password" }, 400);
     }
     try {
-      service.submitUsernameTwoFactorPassword(body.password);
+      await service.submitUsernameTwoFactorPassword(body.password);
       return json({ ok: true });
     } catch {
       return json({ error: "Two-factor password is not requested" }, 409);
     }
   }
   if (path === "/api/admin/username-auth/qr.svg" && request.method === "GET") {
-    const status = service.getUsernameQrAuthorizationStatus();
+    const status = await service.getUsernameQrAuthorizationStatus();
     if (status.status !== "waiting_qr" || !status.qrUrl || (status.expires ?? 0) * 1000 < Date.now()) {
       return new Response("QR expired", { status: 404 });
     }
