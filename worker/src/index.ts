@@ -15,6 +15,7 @@ export interface Env {
   APP_ORIGIN: string;
   TELEGRAM_API_ID?: string;
   TELEGRAM_API_HASH?: string;
+  USERNAME_SESSION_ENCRYPTION_KEY?: string;
 }
 
 interface TelegramUpdate {
@@ -42,7 +43,7 @@ function corsHeaders(request: Request, env: Env): Headers {
   const allowedOrigins = new Set([env.APP_ORIGIN, "https://telegram-voice-rooms.pages.dev"].filter(Boolean));
   if (origin && allowedOrigins.has(origin)) {
     headers.set("Access-Control-Allow-Origin", origin);
-    headers.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    headers.set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
     headers.set("Access-Control-Allow-Headers", "Content-Type, X-Telegram-Init-Data, X-Room-Session");
     headers.set("Access-Control-Max-Age", "86400");
   }
@@ -76,6 +77,107 @@ async function telegramApi(env: Env, method: string, body: Record<string, unknow
 async function authenticate(request: Request, env: Env) {
   const raw = request.headers.get("X-Telegram-Init-Data") ?? "";
   return verifyTelegramInitData(raw, env.BOT_TOKEN);
+}
+
+function bytesToBase64Url(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+}
+
+function base64UrlToBytes(value: string): Uint8Array {
+  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const binary = atob(normalized + "=".repeat((4 - normalized.length % 4) % 4));
+  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+}
+
+function usernameSessionKey(env: Env): Uint8Array {
+  const value = env.USERNAME_SESSION_ENCRYPTION_KEY ?? "";
+  if (!/^[a-f0-9]{64}$/i.test(value)) throw new Error("USERNAME_SESSION_ENCRYPTION_KEY must be 64 hex characters");
+  return Uint8Array.from(value.match(/.{2}/g)!, (byte) => parseInt(byte, 16));
+}
+
+async function encryptUsernameSession(value: string, env: Env): Promise<string> {
+  const key = await crypto.subtle.importKey("raw", usernameSessionKey(env), { name: "AES-GCM" }, false, ["encrypt"]);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(value));
+  const packed = new Uint8Array(iv.length + encrypted.byteLength);
+  packed.set(iv, 0);
+  packed.set(new Uint8Array(encrypted), iv.length);
+  return bytesToBase64Url(packed);
+}
+
+async function decryptUsernameSession(value: string, env: Env): Promise<string> {
+  const packed = base64UrlToBytes(value);
+  if (packed.length < 29) throw new Error("Invalid encrypted session value");
+  const key = await crypto.subtle.importKey("raw", usernameSessionKey(env), { name: "AES-GCM" }, false, ["decrypt"]);
+  const iv = packed.slice(0, 12);
+  const ciphertext = packed.slice(12);
+  const decrypted = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ciphertext);
+  return new TextDecoder().decode(decrypted);
+}
+
+async function usernameSessionStub(env: Env, userId: number): Promise<DurableObjectStub<RoomCoordinator>> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("username-session:" + userId));
+  const id = Array.from(new Uint8Array(digest).slice(0, 16), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return env.ROOMS.getByName(id);
+}
+
+async function handleUsernameStorage(request: Request, env: Env): Promise<Response> {
+  let auth;
+  try {
+    auth = await authenticate(request, env);
+  } catch {
+    return apiJson(request, env, { error: "Unauthorized" }, 401);
+  }
+
+  let stub: DurableObjectStub<RoomCoordinator>;
+  try {
+    stub = await usernameSessionStub(env, auth.user.id);
+  } catch {
+    return apiJson(request, env, { error: "Session storage unavailable" }, 503);
+  }
+
+  if (request.method === "GET") {
+    const key = new URL(request.url).searchParams.get("key") ?? "";
+    if (!/^[a-zA-Z0-9_.:-]{1,128}$/.test(key)) return apiJson(request, env, { error: "Invalid storage key" }, 400);
+    try {
+      const encrypted = await stub.getUsernameSessionValue(key);
+      return apiJson(request, env, { value: encrypted ? await decryptUsernameSession(encrypted, env) : null });
+    } catch (error) {
+      console.error("Username session read failed", error);
+      return apiJson(request, env, { error: "Could not read encrypted session" }, 500);
+    }
+  }
+
+  if (request.method === "POST") {
+    const body = await request.json().catch(() => ({})) as { key?: unknown; value?: unknown };
+    if (typeof body.key !== "string" || !/^[a-zA-Z0-9_.:-]{1,128}$/.test(body.key) ||
+        typeof body.value !== "string" || body.value.length > 65536) {
+      return apiJson(request, env, { error: "Invalid storage payload" }, 400);
+    }
+    try {
+      const encrypted = await encryptUsernameSession(body.value, env);
+      await stub.setUsernameSessionValue(body.key, encrypted);
+      return apiJson(request, env, { ok: true });
+    } catch (error) {
+      console.error("Username session write failed", error);
+      return apiJson(request, env, { error: "Could not save encrypted session" }, 500);
+    }
+  }
+
+  if (request.method === "DELETE") {
+    const key = new URL(request.url).searchParams.get("key") ?? "";
+    if (key && !/^[a-zA-Z0-9_.:-]{1,128}$/.test(key)) return apiJson(request, env, { error: "Invalid storage key" }, 400);
+    try {
+      await stub.deleteUsernameSessionValues(key || undefined);
+      return apiJson(request, env, { ok: true });
+    } catch {
+      return apiJson(request, env, { error: "Could not delete encrypted session" }, 500);
+    }
+  }
+
+  return apiJson(request, env, { error: "Method not allowed" }, 405);
 }
 
 async function handleUsernameConfig(request: Request, env: Env): Promise<Response> {
@@ -429,6 +531,9 @@ export default {
     }
     if (request.method === "POST" && url.pathname === "/telegram/webhook") {
       return handleTelegramWebhook(request, env);
+    }
+    if (url.pathname === "/api/username/session" && ["GET", "POST", "DELETE"].includes(request.method)) {
+      return handleUsernameStorage(request, env);
     }
     if (request.method === "GET" && url.pathname === "/api/username/config") {
       return handleUsernameConfig(request, env);
