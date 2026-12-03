@@ -188,6 +188,38 @@ var init_node_crypto_shim = __esm({
   }
 });
 
+// worker/src/username/node-module-shim.ts
+var node_module_shim_exports = {};
+__export(node_module_shim_exports, {
+  default: () => node_module_shim_default
+});
+import * as nativeModule from "module";
+import * as module_star from "module";
+var node_module_shim_default;
+var init_node_module_shim = __esm({
+  "worker/src/username/node-module-shim.ts"() {
+    "use strict";
+    __reExport(node_module_shim_exports, module_star);
+    node_module_shim_default = nativeModule;
+  }
+});
+
+// worker/src/username/node-zlib-shim.ts
+var node_zlib_shim_exports = {};
+__export(node_zlib_shim_exports, {
+  default: () => node_zlib_shim_default
+});
+import * as nativeZlib from "zlib";
+import * as zlib_star from "zlib";
+var node_zlib_shim_default;
+var init_node_zlib_shim = __esm({
+  "worker/src/username/node-zlib-shim.ts"() {
+    "use strict";
+    __reExport(node_zlib_shim_exports, zlib_star);
+    node_zlib_shim_default = nativeZlib;
+  }
+});
+
 // worker/node_modules/cifrante/dist/cifrante.node.cjs
 var require_cifrante_node = __commonJS({
   "worker/node_modules/cifrante/dist/cifrante.node.cjs"(exports) {
@@ -218,8 +250,8 @@ var require_cifrante_node = __commonJS({
     var node_crypto = (init_node_crypto_shim(), __toCommonJS(node_crypto_shim_exports));
     node_crypto = __toESM2(node_crypto, 1);
     var node_buffer = (init_node_buffer_shim(), __toCommonJS(node_buffer_shim_exports));
-    var node_module = __require("node:module");
-    var node_zlib = __require("node:zlib");
+    var node_module = (init_node_module_shim(), __toCommonJS(node_module_shim_exports));
+    var node_zlib = (init_node_zlib_shim(), __toCommonJS(node_zlib_shim_exports));
     node_zlib = __toESM2(node_zlib, 1);
     var CifranteError = class extends Error {
       constructor(message) {
