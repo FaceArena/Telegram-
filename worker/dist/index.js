@@ -77,36 +77,6 @@ var require_runtime = __commonJS({
   }
 });
 
-// worker/src/username/node-buffer-shim.ts
-var node_buffer_shim_exports = {};
-__export(node_buffer_shim_exports, {
-  default: () => node_buffer_shim_default
-});
-var node_buffer_shim_default;
-var init_node_buffer_shim = __esm({
-  "worker/src/username/node-buffer-shim.ts"() {
-    "use strict";
-    init_buffer_shim();
-    init_buffer_shim();
-    node_buffer_shim_default = buffer_shim_exports;
-  }
-});
-
-// worker/src/username/buffer-shim.ts
-var buffer_shim_exports = {};
-__export(buffer_shim_exports, {
-  default: () => buffer_shim_default
-});
-var buffer_shim_default;
-var init_buffer_shim = __esm({
-  "worker/src/username/buffer-shim.ts"() {
-    "use strict";
-    init_node_buffer_shim();
-    init_node_buffer_shim();
-    buffer_shim_default = node_buffer_shim_exports;
-  }
-});
-
 // worker/node_modules/teleproto/platform/buffer/index.js
 var require_buffer = __commonJS({
   "worker/node_modules/teleproto/platform/buffer/index.js"(exports) {
@@ -114,7 +84,7 @@ var require_buffer = __commonJS({
       __esModule: { value: true },
       [Symbol.toStringTag]: { value: "Module" }
     });
-    var Buffer2 = (init_buffer_shim(), __toCommonJS(buffer_shim_exports)).Buffer;
+    var Buffer2 = __require("buffer").Buffer;
     exports.Buffer = Buffer2;
   }
 });
@@ -186,6 +156,22 @@ var init_node_crypto_shim = __esm({
     "use strict";
     __reExport(node_crypto_shim_exports, crypto_star);
     node_crypto_shim_default = nativeCrypto;
+  }
+});
+
+// worker/src/username/node-buffer-shim.ts
+var node_buffer_shim_exports = {};
+__export(node_buffer_shim_exports, {
+  default: () => node_buffer_shim_default
+});
+import * as nativeBuffer from "buffer";
+import * as buffer_star from "buffer";
+var node_buffer_shim_default;
+var init_node_buffer_shim = __esm({
+  "worker/src/username/node-buffer-shim.ts"() {
+    "use strict";
+    __reExport(node_buffer_shim_exports, buffer_star);
+    node_buffer_shim_default = nativeBuffer;
   }
 });
 
@@ -7434,7 +7420,7 @@ var require_utils = __commonJS({
   "worker/node_modules/smart-buffer/build/utils.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
-    var buffer_1 = (init_buffer_shim(), __toCommonJS(buffer_shim_exports));
+    var buffer_1 = __require("buffer");
     var ERRORS = {
       INVALID_ENCODING: "Invalid encoding provided. Please specify a valid encoding the internal Node.js Buffer supports.",
       INVALID_SMARTBUFFER_SIZE: "Invalid size provided. Size must be a valid integer greater than zero.",
@@ -57077,7 +57063,7 @@ var require_sync_inflate = __commonJS({
     var assert = __require("assert").ok;
     var zlib = __require("zlib");
     var util = __require("util");
-    var kMaxLength = (init_buffer_shim(), __toCommonJS(buffer_shim_exports)).kMaxLength;
+    var kMaxLength = __require("buffer").kMaxLength;
     function Inflate(opts) {
       if (!(this instanceof Inflate)) {
         return new Inflate(opts);
