@@ -936,6 +936,8 @@
     .participant-volume-slider::-moz-range-track{height:5px;border-radius:99px;background:linear-gradient(90deg,#3390ec,#64aaff)}
     .participant-volume-slider::-webkit-slider-thumb{-webkit-appearance:none;width:19px;height:19px;margin-top:-7px;border:2px solid #fff;border-radius:50%;background:#3390ec;box-shadow:0 1px 6px rgba(0,0,0,.3)}
     .participant-volume-slider::-moz-range-thumb{width:15px;height:15px;border:2px solid #fff;border-radius:50%;background:#3390ec;box-shadow:0 1px 6px rgba(0,0,0,.3)}
+    .participant-profile-action{display:flex;align-items:center;justify-content:center;width:100%;min-height:43px;margin-top:13px;padding:0 14px;border:1px solid rgba(255,255,255,.12);border-radius:12px;background:rgba(255,255,255,.09);color:#fff;font:600 14px -apple-system,BlinkMacSystemFont,sans-serif;cursor:pointer}
+    .participant-profile-action:active{background:rgba(255,255,255,.16)}
     @media (max-width: 380px) {
       .audio-settings-card { width: min(100%, 340px) !important; }
       .audio-device-option { min-height: 38px; font-size: 12px; }
@@ -1088,6 +1090,7 @@
       <div class="participant-volume-head"><span>Громкость</span><button class="participant-volume-close" id="participantVolumeClose" type="button" aria-label="Закрыть">×</button></div>
       <div class="participant-volume-person"><div class="participant-volume-avatar" id="participantVolumeAvatar"></div><div class="participant-volume-name" id="participantVolumeName">Участник</div><div class="participant-volume-value" id="participantVolumeValue">100%</div></div>
       <input class="participant-volume-slider" id="participantVolumeSlider" type="range" min="0" max="100" step="1" value="100" aria-label="Громкость участника">
+      <button class="participant-profile-action" id="participantVolumeProfile" type="button">Перейти в профиль</button>
     </div>
   </div>
   <div class="profile-sheet" id="profileSheet" role="dialog" aria-modal="true" aria-label="Профиль участника">
@@ -1527,10 +1530,8 @@
         haptic();
         return;
       }
-      const target = event.target.closest('.avatar, .participant-name');
-      if (!target) return;
-      const profile = participantProfiles.get(id);
-      if (profile) openParticipantProfile(profile);
+      if (event.target.closest('button')) return;
+      openParticipantVolume(id);
     });
 
     function markRemoteParticipantReconnecting(identity) {
@@ -1967,6 +1968,12 @@
       });
     });
     document.getElementById('participantVolumeClose').addEventListener('click', closeParticipantVolume);
+    document.getElementById('participantVolumeProfile').addEventListener('click', () => {
+      const profile = activeVolumeParticipantId ? participantProfiles.get(activeVolumeParticipantId) : null;
+      if (!profile) { showToast('Профиль участника недоступен'); return; }
+      closeParticipantVolume();
+      openTelegramProfile(profile);
+    });
     participantVolumeSheet.addEventListener('click', event => { if (event.target === participantVolumeSheet) closeParticipantVolume(); });
     document.addEventListener('keydown', event => { if (event.key === 'Escape' && participantVolumeSheet.classList.contains('show')) closeParticipantVolume(); });
     remoteParticipantsEl.addEventListener('pointerdown', event => {
