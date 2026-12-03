@@ -127,7 +127,32 @@ var RoomCoordinator = class extends DurableObject {
       this.ctx.storage.sql.exec(
         "CREATE TABLE IF NOT EXISTS banned_participants (user_id TEXT PRIMARY KEY, banned_at INTEGER NOT NULL)"
       );
+      this.ctx.storage.sql.exec(
+        "CREATE TABLE IF NOT EXISTS username_session_values (storage_key TEXT PRIMARY KEY, encrypted_value TEXT NOT NULL, updated_at INTEGER NOT NULL)"
+      );
     });
+  }
+  async getUsernameSessionValue(key) {
+    const row = this.ctx.storage.sql.exec(
+      "SELECT encrypted_value AS encryptedValue FROM username_session_values WHERE storage_key = ?",
+      key
+    ).toArray()[0];
+    return row?.encryptedValue ?? null;
+  }
+  async setUsernameSessionValue(key, encryptedValue) {
+    this.ctx.storage.sql.exec(
+      "INSERT INTO username_session_values (storage_key, encrypted_value, updated_at) VALUES (?, ?, ?) ON CONFLICT(storage_key) DO UPDATE SET encrypted_value = excluded.encrypted_value, updated_at = excluded.updated_at",
+      key,
+      encryptedValue,
+      Date.now()
+    );
+  }
+  async deleteUsernameSessionValues(key) {
+    if (key) {
+      this.ctx.storage.sql.exec("DELETE FROM username_session_values WHERE storage_key = ?", key);
+    } else {
+      this.ctx.storage.sql.exec("DELETE FROM username_session_values");
+    }
   }
   async createRoom(input) {
     const existing = this.ctx.storage.sql.exec(
@@ -471,7 +496,7 @@ function corsHeaders(request, env) {
   const allowedOrigins = new Set([env.APP_ORIGIN, "https://telegram-voice-rooms.pages.dev"].filter(Boolean));
   if (origin && allowedOrigins.has(origin)) {
     headers.set("Access-Control-Allow-Origin", origin);
-    headers.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    headers.set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
     headers.set("Access-Control-Allow-Headers", "Content-Type, X-Telegram-Init-Data, X-Room-Session");
     headers.set("Access-Control-Max-Age", "86400");
   }
@@ -501,6 +526,105 @@ async function telegramApi(env, method, body) {
 async function authenticate(request, env) {
   const raw = request.headers.get("X-Telegram-Init-Data") ?? "";
   return verifyTelegramInitData(raw, env.BOT_TOKEN);
+}
+function bytesToBase64Url(bytes) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/=/g, "").replaceAll("+", "-").replaceAll("/", "_");
+}
+function base64UrlToBytes(value) {
+  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const binary = atob(normalized + "=".repeat((4 - normalized.length % 4) % 4));
+  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+}
+async function usernameSessionKey(env, userId) {
+  if (!env.BOT_TOKEN) throw new Error("Session encryption is not configured");
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(env.BOT_TOKEN),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const derived = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    new TextEncoder().encode("telegram-username-session:v1:" + userId)
+  );
+  return new Uint8Array(derived);
+}
+async function encryptUsernameSession(value, env, userId) {
+  const key = await crypto.subtle.importKey("raw", await usernameSessionKey(env, userId), { name: "AES-GCM" }, false, ["encrypt"]);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(value));
+  const packed = new Uint8Array(iv.length + encrypted.byteLength);
+  packed.set(iv, 0);
+  packed.set(new Uint8Array(encrypted), iv.length);
+  return bytesToBase64Url(packed);
+}
+async function decryptUsernameSession(value, env, userId) {
+  const packed = base64UrlToBytes(value);
+  if (packed.length < 29) throw new Error("Invalid encrypted session value");
+  const key = await crypto.subtle.importKey("raw", await usernameSessionKey(env, userId), { name: "AES-GCM" }, false, ["decrypt"]);
+  const iv = packed.slice(0, 12);
+  const ciphertext = packed.slice(12);
+  const decrypted = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ciphertext);
+  return new TextDecoder().decode(decrypted);
+}
+async function usernameSessionStub(env, userId) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("username-session:" + userId));
+  const id = Array.from(new Uint8Array(digest).slice(0, 16), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return env.ROOMS.getByName(id);
+}
+async function handleUsernameStorage(request, env) {
+  let auth;
+  try {
+    auth = await authenticate(request, env);
+  } catch {
+    return apiJson(request, env, { error: "Unauthorized" }, 401);
+  }
+  let stub;
+  try {
+    stub = await usernameSessionStub(env, auth.user.id);
+  } catch {
+    return apiJson(request, env, { error: "Session storage unavailable" }, 503);
+  }
+  if (request.method === "GET") {
+    const key = new URL(request.url).searchParams.get("key") ?? "";
+    if (!/^[a-zA-Z0-9_.:-]{1,128}$/.test(key)) return apiJson(request, env, { error: "Invalid storage key" }, 400);
+    try {
+      const encrypted = await stub.getUsernameSessionValue(key);
+      return apiJson(request, env, { value: encrypted ? await decryptUsernameSession(encrypted, env, auth.user.id) : null });
+    } catch (error) {
+      console.error("Username session read failed", error);
+      return apiJson(request, env, { error: "Could not read encrypted session" }, 500);
+    }
+  }
+  if (request.method === "POST") {
+    const body = await request.json().catch(() => ({}));
+    if (typeof body.key !== "string" || !/^[a-zA-Z0-9_.:-]{1,128}$/.test(body.key) || typeof body.value !== "string" || body.value.length > 65536) {
+      return apiJson(request, env, { error: "Invalid storage payload" }, 400);
+    }
+    try {
+      const encrypted = await encryptUsernameSession(body.value, env, auth.user.id);
+      await stub.setUsernameSessionValue(body.key, encrypted);
+      return apiJson(request, env, { ok: true });
+    } catch (error) {
+      console.error("Username session write failed", error);
+      return apiJson(request, env, { error: "Could not save encrypted session" }, 500);
+    }
+  }
+  if (request.method === "DELETE") {
+    const key = new URL(request.url).searchParams.get("key") ?? "";
+    if (key && !/^[a-zA-Z0-9_.:-]{1,128}$/.test(key)) return apiJson(request, env, { error: "Invalid storage key" }, 400);
+    try {
+      await stub.deleteUsernameSessionValues(key || void 0);
+      return apiJson(request, env, { ok: true });
+    } catch {
+      return apiJson(request, env, { error: "Could not delete encrypted session" }, 500);
+    }
+  }
+  return apiJson(request, env, { error: "Method not allowed" }, 405);
 }
 async function handleUsernameConfig(request, env) {
   let auth;
@@ -781,6 +905,9 @@ var index_default = {
     }
     if (request.method === "POST" && url.pathname === "/telegram/webhook") {
       return handleTelegramWebhook(request, env);
+    }
+    if (url.pathname === "/api/username/session" && ["GET", "POST", "DELETE"].includes(request.method)) {
+      return handleUsernameStorage(request, env);
     }
     if (request.method === "GET" && url.pathname === "/api/username/config") {
       return handleUsernameConfig(request, env);
