@@ -1820,45 +1820,54 @@
     async function refreshAudioDevices(requestMicPermission = false) {
       if (!navigator.mediaDevices?.enumerateDevices) {
         audioDeviceNote.textContent = 'Этот браузер не предоставляет список аудиоустройств.';
-        microphoneSelect.disabled = true;
+        microphoneSelect.setAttribute('aria-disabled', 'true');
         speakerSelect.setAttribute('aria-disabled', 'true');
         return;
       }
 
-      if (requestMicPermission && isMuted && navigator.mediaDevices.getUserMedia) {
-        try {
-          const permissionStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-          permissionStream.getTracks().forEach(track => track.stop());
-        } catch (error) {
-          // Device enumeration still works where the browser exposes devices without permission.
+      let permissionStream = null;
+      try {
+        // On iOS, enumerate while microphone permission is active. Stopping the
+        // temporary stream before enumeration can hide labels/devices in WebKit.
+        if (requestMicPermission && isMuted && navigator.mediaDevices.getUserMedia) {
+          try {
+            permissionStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          } catch (error) {
+            // Continue with the devices the browser is allowed to expose.
+          }
         }
-      }
 
-      const devices = await navigator.mediaDevices.enumerateDevices();
-      availableAudioInputs = devices.filter(device => device.kind === 'audioinput');
-      availableAudioOutputs = devices.filter(device => device.kind === 'audiooutput');
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        availableAudioInputs = devices.filter(device =>
+          device.kind === 'audioinput' && device.deviceId
+        );
+        availableAudioOutputs = devices.filter(device =>
+          device.kind === 'audiooutput' && device.deviceId
+        );
 
-      if (selectedMicDeviceId && !availableAudioInputs.some(device => device.deviceId === selectedMicDeviceId)) {
-        selectedMicDeviceId = '';
-      }
-      if (selectedSpeakerDeviceId && !availableAudioOutputs.some(device => device.deviceId === selectedSpeakerDeviceId)) {
-        selectedSpeakerDeviceId = '';
-      }
+        if (selectedMicDeviceId && !availableAudioInputs.some(device => device.deviceId === selectedMicDeviceId)) {
+          selectedMicDeviceId = '';
+        }
+        if (selectedSpeakerDeviceId && !availableAudioOutputs.some(device => device.deviceId === selectedSpeakerDeviceId)) {
+          selectedSpeakerDeviceId = '';
+        }
 
-      fillDeviceSelect(microphoneSelect, availableAudioInputs, selectedMicDeviceId,
-        'Системный микрофон', 'Микрофон', 'audioinput');
-      fillDeviceSelect(speakerSelect, availableAudioOutputs, selectedSpeakerDeviceId,
-        'Системный выход', 'Динамик', 'audiooutput');
-      speakerSelect.classList.toggle('is-unavailable', !supportsOutputSelection);
-      speakerSelect.setAttribute('aria-disabled', String(!supportsOutputSelection));
-      if (!supportsOutputSelection) {
-        audioDeviceNote.textContent = 'Переключение динамика из Mini App не поддерживается этим браузером. На iPhone выберите динамик или наушники через Пункт управления → AirPlay / Аудиовыход.';
-      } else if (availableAudioOutputs.length === 0) {
-        audioDeviceNote.textContent = 'Браузер не показывает отдельные выходы. На iPhone маршрут звука выбирается системой: Пункт управления → AirPlay / Аудиовыход.';
-      } else {
-        audioDeviceNote.textContent = 'Выберите доступный микрофон или выход звука. При подключении или отключении гарнитуры список обновится автоматически.';
+        fillDeviceSelect(microphoneSelect, availableAudioInputs, selectedMicDeviceId,
+          'Системный микрофон', 'Микрофон', 'audioinput');
+        fillDeviceSelect(speakerSelect, availableAudioOutputs, selectedSpeakerDeviceId,
+          'Системный выход', 'Динамик', 'audiooutput');
+        speakerSelect.classList.toggle('is-unavailable', !supportsOutputSelection);
+        speakerSelect.setAttribute('aria-disabled', String(!supportsOutputSelection));
+        microphoneSelect.setAttribute('aria-disabled', String(availableAudioInputs.length === 0));
+        if (!supportsOutputSelection || availableAudioOutputs.length === 0) {
+          audioDeviceNote.textContent = 'Показываются только устройства, которые iOS передала Mini App. Маршрут наушников и динамика можно также выбрать через Пункт управления iPhone → AirPlay.';
+        } else {
+          audioDeviceNote.textContent = 'Список формируется из подключённых устройств iOS и обновляется при их подключении или отключении.';
+        }
+        microphoneSelect.classList.toggle('is-unavailable', availableAudioInputs.length === 0);
+      } finally {
+        permissionStream?.getTracks().forEach(track => track.stop());
       }
-      microphoneSelect.classList.toggle('is-unavailable', availableAudioInputs.length === 0);
     }
 
     async function openAudioSettings() {
@@ -1921,13 +1930,20 @@
       if (button) selectAudioDevice('audiooutput', button.dataset.deviceId || '');
     });
 
+    const refreshVisibleAudioDevices = () => {
+      if (audioSettingsSheet.classList.contains('show')) {
+        refreshAudioDevices(false).catch(() => {});
+      }
+    };
     if (navigator.mediaDevices?.addEventListener) {
-      navigator.mediaDevices.addEventListener('devicechange', () => {
-        if (audioSettingsSheet.classList.contains('show')) {
-          refreshAudioDevices(false).catch(() => {});
-        }
-      });
+      navigator.mediaDevices.addEventListener('devicechange', refreshVisibleAudioDevices);
     }
+    // iOS WebKit may not dispatch devicechange consistently for Bluetooth
+    // route changes, so refresh again when the Mini App becomes active.
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') refreshVisibleAudioDevices();
+    });
+    window.addEventListener('pageshow', refreshVisibleAudioDevices);
 
     // ====================== Invite / Link ======================
     async function copyInviteLink() {
