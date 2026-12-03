@@ -1,6 +1,10 @@
 import { Api, TelegramClient } from "telegram";
 import { StringSession } from "telegram/sessions";
 
+export function isValidTelegramUsername(username: string): boolean {
+  return /^[a-z][a-z0-9_]{4,31}$/i.test(username);
+}
+
 export interface TelegramQrCode {
   url: string;
   expires: number;
@@ -63,7 +67,7 @@ export async function checkTelegramUsernames(
   await client.connect();
   try {
     if (!(await client.checkAuthorization())) throw new Error("TELEGRAM_SESSION_NOT_AUTHORIZED");
-    for (const username of candidates) {
+    for (const username of candidates.filter(isValidTelegramUsername)) {
       const available = await client.invoke(new Api.account.CheckUsername({ username }));
       if (available === true) return username;
     }
