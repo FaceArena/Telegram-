@@ -27,6 +27,8 @@ Set these as Worker secrets/variables (never commit real values):
 | `MINI_APP_URL` | Variable | Base Telegram Mini App link, e.g. `https://t.me/YourBot/voice` |
 | `LIVEKIT_URL` | Variable | LiveKit WebSocket URL, e.g. `wss://your-project.livekit.cloud` |
 | `APP_ORIGIN` | Variable | Exact HTTPS origin hosting the Mini App |
+| `TELEGRAM_API_ID` | Secret | Telegram MTProto application ID used by the username search page |
+| `TELEGRAM_API_HASH` | Secret | Telegram MTProto application hash used by the username search page |
 
 LiveKit participant tokens are short-lived (10 minutes); LiveKit Cloud refreshes tokens for connected participants, and the Worker revokes tokens when a participant leaves. The bot must be an administrator in each group for reliable `getChatMember` checks. Grant only the permissions needed to post messages and inspect membership.
 
@@ -71,3 +73,9 @@ The deep-link `startapp` value is `vr_<32-character-room-id>`; the backend requi
 ## Important implementation boundary
 
 The current HTML frontend now calls the Worker API and loads the LiveKit browser SDK from jsDelivr. Set the empty `meta[name="voice-rooms-api"]` value in `voice-chat.html` to the deployed Worker origin if the Mini App and Worker use different origins; otherwise same-origin routing is used. Configure `APP_ORIGIN` to the exact Mini App origin for CORS. LiveKit credentials must only exist as Worker secrets. The frontend has not yet been tested in a deployed Telegram Mini App, so camera/microphone permissions, Safari playback, and LiveKit reconnection still require an end-to-end test.
+
+## Username search
+
+The bot's private `/start` and `/search` menu opens `username-search.html` as a Telegram Mini App. It supports 5-letter usernames, 10-letter usernames, and word-translation searches. Availability is checked using MTProto `account.checkUsername`; Bot API lookups are not treated as proof of availability.
+
+The connected user account is authorized only inside the Mini App. Login codes and 2FA passwords are not sent to the bot. MTProto storage values are encrypted with AES-GCM in a per-Telegram-user Durable Object; the encryption key is derived from the Worker bot-token secret. A user can revoke and clear the stored session from the page. The session is server-side and is never committed to Git.
