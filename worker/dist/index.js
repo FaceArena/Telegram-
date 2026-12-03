@@ -28,6 +28,7 @@ var __copyProps = (to, from, except, desc) => {
   }
   return to;
 };
+var __reExport = (target, mod, secondTarget) => (__copyProps(target, mod, "default"), secondTarget && __copyProps(secondTarget, mod, "default"));
 var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(
   // If the importer is in node compatibility mode or this is not an ESM
   // file that has been converted to a CommonJS file using a Babel-
@@ -3662,6 +3663,22 @@ var require_BigInteger = __commonJS({
   }
 });
 
+// worker/src/username/crypto-shim.ts
+var crypto_shim_exports = {};
+__export(crypto_shim_exports, {
+  default: () => crypto_shim_default
+});
+import * as nodeCrypto from "node:crypto";
+import * as node_crypto_star from "node:crypto";
+var crypto_shim_default;
+var init_crypto_shim = __esm({
+  "worker/src/username/crypto-shim.ts"() {
+    "use strict";
+    __reExport(crypto_shim_exports, node_crypto_star);
+    crypto_shim_default = nodeCrypto;
+  }
+});
+
 // worker/node_modules/telegram/CryptoFile.js
 var require_CryptoFile = __commonJS({
   "worker/node_modules/telegram/CryptoFile.js"(exports) {
@@ -3694,7 +3711,7 @@ var require_CryptoFile = __commonJS({
       return result;
     };
     Object.defineProperty(exports, "__esModule", { value: true });
-    var crypto2 = __importStar2(__require("crypto"));
+    var crypto2 = __importStar2((init_crypto_shim(), __toCommonJS(crypto_shim_exports)));
     exports.default = crypto2;
   }
 });
@@ -21026,7 +21043,7 @@ var require_WebSocketConnection = __commonJS({
 // worker/node_modules/websocket/lib/WebSocketRequest.js
 var require_WebSocketRequest = __commonJS({
   "worker/node_modules/websocket/lib/WebSocketRequest.js"(exports, module) {
-    var crypto2 = __require("crypto");
+    var crypto2 = (init_crypto_shim(), __toCommonJS(crypto_shim_exports));
     var util = require_util();
     var url = __require("url");
     var EventEmitter = __require("events").EventEmitter;
@@ -21655,7 +21672,7 @@ var require_WebSocketClient = __commonJS({
     var http = __require("http");
     var https = __require("https");
     var url = __require("url");
-    var crypto2 = __require("crypto");
+    var crypto2 = (init_crypto_shim(), __toCommonJS(crypto_shim_exports));
     var WebSocketConnection = require_WebSocketConnection();
     var bufferAllocUnsafe = utils.bufferAllocUnsafe;
     var protocolSeparators = [
