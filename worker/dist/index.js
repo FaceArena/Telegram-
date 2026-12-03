@@ -681,6 +681,192 @@ async function handleUsernameConfig(request, env) {
   }
   return apiJson(request, env, { apiId, apiHash: env.TELEGRAM_API_HASH, telegramUserId: auth.user.id });
 }
+var USERNAME_WORDS = [
+  "amber",
+  "apple",
+  "arrow",
+  "bloom",
+  "brave",
+  "cloud",
+  "coral",
+  "crane",
+  "dream",
+  "eagle",
+  "earth",
+  "ember",
+  "flame",
+  "flora",
+  "focus",
+  "fresh",
+  "glory",
+  "grace",
+  "green",
+  "happy",
+  "heart",
+  "honey",
+  "light",
+  "lucky",
+  "magic",
+  "mango",
+  "maple",
+  "ocean",
+  "olive",
+  "orbit",
+  "peace",
+  "pearl",
+  "pixel",
+  "power",
+  "pride",
+  "quest",
+  "quiet",
+  "river",
+  "royal",
+  "shine",
+  "solar",
+  "spark",
+  "spice",
+  "stone",
+  "storm",
+  "sunny",
+  "swift",
+  "tiger",
+  "trust",
+  "vivid",
+  "water",
+  "white",
+  "world",
+  "young",
+  "zebra",
+  "zenit",
+  "angel",
+  "basic",
+  "clear",
+  "dream"
+];
+function usernameCandidates(mode, seed = "") {
+  const words = USERNAME_WORDS;
+  if (mode === "five") return [...words].filter((word) => word.length === 5);
+  if (mode === "ten") {
+    const result = [];
+    for (const a of words) for (const b of words) {
+      const candidate = a + b;
+      if (candidate.length === 10) result.push(candidate);
+    }
+    return result;
+  }
+  const normalized = seed.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const base = normalized.slice(0, 20);
+  if (!base) return [];
+  return [.../* @__PURE__ */ new Set([
+    base,
+    base + "x",
+    "the" + base,
+    base + "hub",
+    base + "world",
+    "real" + base,
+    base + "life",
+    base + "zone"
+  ])].filter((value) => value.length >= 5 && value.length <= 32);
+}
+async function usernameSearchStub(env, userId) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("username-search:" + userId));
+  const id = Array.from(new Uint8Array(digest).slice(0, 16), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return env.ROOMS.getByName(id);
+}
+async function sendUsernameMenu(env, chatId) {
+  await telegramApi(env, "sendMessage", {
+    chat_id: chatId,
+    text: "\u0412\u044B\u0431\u0435\u0440\u0438 \u0444\u0438\u043B\u044C\u0442\u0440 \u043F\u043E\u0438\u0441\u043A\u0430 username:",
+    reply_markup: { inline_keyboard: [
+      [{ text: "5 \u0431\u0443\u043A\u0432", callback_data: "uname:five" }, { text: "10 \u0431\u0443\u043A\u0432", callback_data: "uname:ten" }],
+      [{ text: "\u041F\u0435\u0440\u0435\u0432\u043E\u0434 \u0441\u043B\u043E\u0432", callback_data: "uname:word" }]
+    ] }
+  });
+}
+async function translateSearchWord(word) {
+  const url = new URL("https://api.mymemory.translated.net/get");
+  url.searchParams.set("q", word.slice(0, 100));
+  url.searchParams.set("langpair", "ru|en");
+  const response = await fetch(url.toString(), { headers: { "Accept": "application/json" } });
+  if (!response.ok) throw new Error("TRANSLATION_UNAVAILABLE");
+  const payload = await response.json();
+  const translated = (payload.responseData?.translatedText ?? "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").trim();
+  if (!translated || translated.includes(" ") && translated.length > 60) throw new Error("TRANSLATION_EMPTY");
+  return translated.split(/\s+/)[0].slice(0, 24);
+}
+async function findAvailableUsername(env, userId, mode, seed = "") {
+  if (!env.USERNAME_CHECKER_URL) throw new Error("USERNAME_CHECKER_NOT_CONFIGURED");
+  const stub = await usernameSearchStub(env, userId);
+  const seen = new Set((await stub.getSeenUsernames(String(userId))).map((item) => item.toLowerCase()));
+  const candidates = usernameCandidates(mode, seed);
+  const unseen = candidates.filter((candidate) => !seen.has(candidate.toLowerCase()));
+  for (const candidate of unseen.slice(0, 60)) {
+    const response = await fetch(env.USERNAME_CHECKER_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: candidate })
+    });
+    if (!response.ok) throw new Error("USERNAME_CHECK_FAILED");
+    const result = await response.json();
+    if (result.available === true) {
+      await stub.markUsernameSeen(String(userId), candidate);
+      return candidate;
+    }
+  }
+  return null;
+}
+async function handleUsernameCallback(env, callback) {
+  await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id });
+  const chatId = callback.message?.chat.id;
+  if (!chatId) return;
+  const userId = callback.from.id;
+  const data = callback.data ?? "";
+  const stub = await usernameSearchStub(env, userId);
+  if (data === "uname:menu") {
+    await sendUsernameMenu(env, chatId);
+    return;
+  }
+  if (data.startsWith("uname:")) {
+    const mode = data.slice("uname:".length);
+    if (!["five", "ten", "word"].includes(mode)) return;
+    await stub.setUsernameSearchMode(String(userId), mode);
+    if (mode === "word") {
+      await telegramApi(env, "sendMessage", { chat_id: chatId, text: "\u041D\u0430\u043F\u0438\u0448\u0438 \u0441\u043B\u043E\u0432\u043E \u043D\u0430 \u0440\u0443\u0441\u0441\u043A\u043E\u043C \u2014 \u044F \u043F\u0435\u0440\u0435\u0432\u0435\u0434\u0443 \u0435\u0433\u043E \u0438 \u043F\u043E\u0434\u0431\u0435\u0440\u0443 \u0432\u0430\u0440\u0438\u0430\u043D\u0442\u044B username." });
+      return;
+    }
+    await runUsernameSearch(env, chatId, userId, mode);
+    return;
+  }
+  if (data === "uname:next") {
+    const mode = await stub.getUsernameSearchMode(String(userId));
+    if (!mode || mode === "word") {
+      await sendUsernameMenu(env, chatId);
+      return;
+    }
+    await runUsernameSearch(env, chatId, userId, mode);
+  }
+}
+async function runUsernameSearch(env, chatId, userId, mode, seed = "") {
+  try {
+    const username = await findAvailableUsername(env, userId, mode, seed);
+    if (!username) {
+      await telegramApi(env, "sendMessage", { chat_id: chatId, text: "\u0412 \u044D\u0442\u043E\u0439 \u043F\u043E\u0434\u0431\u043E\u0440\u043A\u0435 \u0431\u043E\u043B\u044C\u0448\u0435 \u043D\u0435\u0442 \u043D\u043E\u0432\u044B\u0445 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0451\u043D\u043D\u043E \u0441\u0432\u043E\u0431\u043E\u0434\u043D\u044B\u0445 username. \u0412\u044B\u0431\u0435\u0440\u0438 \u0434\u0440\u0443\u0433\u043E\u0439 \u0444\u0438\u043B\u044C\u0442\u0440.", reply_markup: { inline_keyboard: [[{ text: "\u0414\u0440\u0443\u0433\u043E\u0439 \u043F\u043E\u0438\u0441\u043A", callback_data: "uname:menu" }]] } });
+      return;
+    }
+    await telegramApi(env, "sendMessage", {
+      chat_id: chatId,
+      text: "\u0421\u0432\u043E\u0431\u043E\u0434\u043D\u044B\u0439 username: @" + username,
+      reply_markup: { inline_keyboard: [
+        [{ text: "\u0421\u043A\u0438\u043D\u0443\u0442\u044C", url: "https://t.me/" + username }],
+        [{ text: "\u0421\u043B\u0435\u0434\u0443\u044E\u0449\u0438\u0439", callback_data: "uname:next" }]
+      ] }
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    const text = message === "USERNAME_CHECKER_NOT_CONFIGURED" ? "\u0413\u0435\u043D\u0435\u0440\u0430\u0442\u043E\u0440 \u0433\u043E\u0442\u043E\u0432, \u043D\u043E \u0434\u043E\u0441\u0442\u043E\u0432\u0435\u0440\u043D\u0430\u044F \u043F\u0440\u043E\u0432\u0435\u0440\u043A\u0430 \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u043E\u0441\u0442\u0438 Telegram \u0435\u0449\u0451 \u043D\u0435 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0430. \u042F \u043D\u0435 \u0431\u0443\u0434\u0443 \u043F\u043E\u043A\u0430\u0437\u044B\u0432\u0430\u0442\u044C \u043D\u0435\u043F\u0440\u043E\u0432\u0435\u0440\u0435\u043D\u043D\u044B\u0435 \u0438\u043C\u0435\u043D\u0430 \u043A\u0430\u043A \u0441\u0432\u043E\u0431\u043E\u0434\u043D\u044B\u0435." : message === "TRANSLATION_UNAVAILABLE" || message === "TRANSLATION_EMPTY" ? "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u0435\u0440\u0435\u0432\u0435\u0441\u0442\u0438 \u0441\u043B\u043E\u0432\u043E. \u041F\u043E\u043F\u0440\u043E\u0431\u0443\u0439 \u0434\u0440\u0443\u0433\u043E\u0435." : "\u041F\u0440\u043E\u0432\u0435\u0440\u043A\u0430 username \u0432\u0440\u0435\u043C\u0435\u043D\u043D\u043E \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0430. \u041F\u043E\u043F\u0440\u043E\u0431\u0443\u0439 \u043F\u043E\u0437\u0436\u0435.";
+    await telegramApi(env, "sendMessage", { chat_id: chatId, text, reply_markup: { inline_keyboard: [[{ text: "\u041A \u0444\u0438\u043B\u044C\u0442\u0440\u0430\u043C", callback_data: "uname:menu" }]] } });
+  }
+}
 async function requireGroupMember(env, groupId, userId) {
   const result = await telegramApi(env, "getChatMember", { chat_id: groupId, user_id: userId });
   const status = result.status;
@@ -698,10 +884,46 @@ async function handleTelegramWebhook(request, env) {
     return json({ error: "Unauthorized" }, 401);
   }
   const update = await request.json();
+  if (update.callback_query) {
+    try {
+      await handleUsernameCallback(env, update.callback_query);
+    } catch (error) {
+      console.error("Username callback failed", error);
+    }
+    return json({ ok: true });
+  }
   const message = update.message;
   if (!message?.text || !message.from) return json({ ok: true });
   const command = message.text.trim().split(/\s+/)[0].split("@")[0].toLowerCase();
   if (message.chat.type === "private") {
+    if (message.text.trim().startsWith("/start") || ["/search", "/\u043F\u043E\u0438\u0441\u043A"].includes(command)) {
+      const greeting = [
+        "\u041F\u0440\u0438\u0432\u0435\u0442! \u0417\u0434\u0435\u0441\u044C \u043C\u043E\u0436\u043D\u043E \u0438\u0441\u043A\u0430\u0442\u044C \u0441\u0432\u043E\u0431\u043E\u0434\u043D\u044B\u0435 Telegram username.",
+        "",
+        "\u0412\u044B\u0431\u0435\u0440\u0438 \u0444\u0438\u043B\u044C\u0442\u0440: 5 \u0431\u0443\u043A\u0432, 10 \u0431\u0443\u043A\u0432 \u0438\u043B\u0438 \u043F\u0435\u0440\u0435\u0432\u043E\u0434 \u0440\u0443\u0441\u0441\u043A\u043E\u0433\u043E \u0441\u043B\u043E\u0432\u0430.",
+        "\u0422\u0430\u043A\u0436\u0435 \u0437\u0434\u0435\u0441\u044C \u043C\u043E\u0436\u043D\u043E \u0441\u043E\u0437\u0434\u0430\u0442\u044C \u0433\u043E\u043B\u043E\u0441\u043E\u0432\u0443\u044E \u043A\u043E\u043C\u043D\u0430\u0442\u0443: \u0434\u043E\u0431\u0430\u0432\u044C \u0431\u043E\u0442\u0430 \u0432 \u0433\u0440\u0443\u043F\u043F\u0443 \u0438 \u0438\u0441\u043F\u043E\u043B\u044C\u0437\u0443\u0439 /\u0441\u043E\u0437\u0434\u0430\u0442\u044C \u043A\u043E\u043C\u043D\u0430\u0442\u0443."
+      ].join("\\n");
+      await telegramApi(env, "sendMessage", { chat_id: message.chat.id, text: greeting, reply_markup: { inline_keyboard: [
+        [{ text: "\u041F\u043E\u0438\u0441\u043A username", callback_data: "uname:menu" }],
+        [{ text: "\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0431\u043E\u0442\u0430 \u0432 \u0433\u0440\u0443\u043F\u043F\u0443", url: "https://t.me/Znonkitelegabot?startgroup=true" }]
+      ] } });
+      return json({ ok: true });
+    }
+    const searchStub = await usernameSearchStub(env, message.from.id);
+    const mode = await searchStub.getUsernameSearchMode(String(message.from.id));
+    if (mode === "word") {
+      try {
+        const translated = await translateSearchWord(message.text.trim());
+        await telegramApi(env, "sendMessage", { chat_id: message.chat.id, text: "\u041F\u0435\u0440\u0435\u0432\u043E\u0434: " + translated + ". \u041F\u0440\u043E\u0432\u0435\u0440\u044F\u044E \u0432\u0430\u0440\u0438\u0430\u043D\u0442\u044B\u2026" });
+        await runUsernameSearch(env, message.chat.id, message.from.id, "word", translated);
+      } catch {
+        await telegramApi(env, "sendMessage", { chat_id: message.chat.id, text: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u0435\u0440\u0435\u0432\u0435\u0441\u0442\u0438 \u0441\u043B\u043E\u0432\u043E. \u041D\u0430\u043F\u0438\u0448\u0438 \u0434\u0440\u0443\u0433\u043E\u0435 \u0438\u043B\u0438 \u0432\u044B\u0431\u0435\u0440\u0438 \u0444\u0438\u043B\u044C\u0442\u0440 \u0437\u0430\u043D\u043E\u0432\u043E." });
+      }
+      return json({ ok: true });
+    }
+    return json({ ok: true });
+  }
+  if (false) {
     if (!["/start", "/search", "/\u043F\u043E\u0438\u0441\u043A"].includes(command)) return json({ ok: true });
     const greeting = [
       "\u{1F44B} \u041F\u0440\u0438\u0432\u0435\u0442! \u042F \u043F\u043E\u043C\u043E\u0433\u0443 \u0441\u043E\u0437\u0434\u0430\u0442\u044C \u0433\u043E\u043B\u043E\u0441\u043E\u0432\u0443\u044E \u0438\u043B\u0438 \u0432\u0438\u0434\u0435\u043E\u043A\u043E\u043C\u043D\u0430\u0442\u0443 \u043F\u0440\u044F\u043C\u043E \u0432 Telegram.",
