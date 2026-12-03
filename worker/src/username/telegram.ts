@@ -1,5 +1,5 @@
-import { Api, TelegramClient } from "telegram";
-import { StringSession } from "telegram/sessions";
+import { Api, TelegramClient } from "teleproto";
+import { StringSession } from "teleproto/sessions";
 
 export function isValidTelegramUsername(username: string): boolean {
   return /^[a-z][a-z0-9_]{4,31}$/i.test(username);
@@ -18,7 +18,6 @@ export function createTelegramClient(session: string, apiId: string, apiHash: st
   return new TelegramClient(new StringSession(session), numericApiId, apiHash, {
     connectionRetries: 2,
     requestRetries: 1,
-    useWSS: false,
     floodSleepThreshold: 0,
   });
 }
