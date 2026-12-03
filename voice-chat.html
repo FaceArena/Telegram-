@@ -1568,10 +1568,11 @@
           element.className = 'remote-audio';
           element.autoplay = true;
           element.muted = false;
-          element.volume = remotePlaybackVolume;
           document.body.appendChild(element);
+          remoteAudioTracks.add(track);
+          track.setVolume(remotePlaybackVolume);
           if (selectedSpeakerDeviceId && supportsOutputSelection) {
-            element.setSinkId?.(selectedSpeakerDeviceId).catch(() => {});
+            track.setSinkId(selectedSpeakerDeviceId).catch(() => {});
           }
           element.play?.().catch(() => showToast('Нажмите на экран, чтобы включить звук'));
         } else if (track.kind === Track.Kind.Video) {
@@ -1589,6 +1590,7 @@
       });
       room.on(RoomEvent.TrackUnsubscribed, (track, publication, participant) => {
         if (publication?.source === Track.Source.ScreenShare) clearScreenShareViewer(track, participant);
+        if (track.kind === Track.Kind.Audio) remoteAudioTracks.delete(track);
         track.detach().forEach(element => element.remove());
       });
       room.on(RoomEvent.LocalTrackPublished, (publication) => {
@@ -1669,9 +1671,9 @@
         roomSessionToken = payload.sessionToken;
         canManageRoom = payload.canKick === true;
         syncParticipantProfiles(payload.participants);
-        livekitModule = await import('https://cdn.jsdelivr.net/npm/livekit-client@2.20.1/dist/livekit-client.esm.mjs');
+        livekitModule = await import('https://cdn.jsdelivr.net/npm/livekit-client@2.20.2/dist/livekit-client.esm.mjs');
         const { Room, RoomEvent, Track } = livekitModule;
-        liveRoom = new Room({ adaptiveStream: true, dynacast: true });
+        liveRoom = new Room({ adaptiveStream: true, dynacast: true, webAudioMix: true });
         bindLiveKitEvents(liveRoom, RoomEvent, Track);
         await liveRoom.connect(payload.serverUrl, payload.token, { autoSubscribe: true });
         if (selectedSpeakerDeviceId && supportsOutputSelection) {
@@ -1800,6 +1802,7 @@
     const remoteVolume = document.getElementById('remoteVolume');
     const remoteVolumeValue = document.getElementById('remoteVolumeValue');
     let remotePlaybackVolume = 1;
+    const remoteAudioTracks = new Set();
     const supportsOutputSelection = typeof HTMLMediaElement !== 'undefined'
       && typeof HTMLMediaElement.prototype.setSinkId === 'function';
 
@@ -1908,9 +1911,7 @@
     remoteVolume.addEventListener('input', () => {
       remotePlaybackVolume = Math.max(0, Math.min(1, Number(remoteVolume.value) / 100));
       remoteVolumeValue.textContent = remoteVolume.value + '%';
-      document.querySelectorAll('audio.remote-audio').forEach(element => {
-        element.volume = remotePlaybackVolume;
-      });
+      remoteAudioTracks.forEach(track => track.setVolume(remotePlaybackVolume));
     });
 
     async function selectAudioDevice(kind, nextDeviceId) {
@@ -1930,8 +1931,11 @@
             showToast('Выберите выход звука в Пункте управления iPhone');
             return;
           }
-          const audioElements = [...document.querySelectorAll('audio.remote-audio')];
-          await Promise.all(audioElements.map(element => element.setSinkId(nextDeviceId || '')));
+          if (liveRoom) {
+            await liveRoom.switchActiveDevice('audiooutput', nextDeviceId || '');
+          } else {
+            selectedSpeakerDeviceId = nextDeviceId;
+          }
         }
         if (isMic) selectedMicDeviceId = nextDeviceId;
         else selectedSpeakerDeviceId = nextDeviceId;
