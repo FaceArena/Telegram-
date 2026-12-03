@@ -27,8 +27,6 @@ Set these as Worker secrets/variables (never commit real values):
 | `MINI_APP_URL` | Variable | Base Telegram Mini App link, e.g. `https://t.me/YourBot/voice` |
 | `LIVEKIT_URL` | Variable | LiveKit WebSocket URL, e.g. `wss://your-project.livekit.cloud` |
 | `APP_ORIGIN` | Variable | Exact HTTPS origin hosting the Mini App |
-| `TELEGRAM_API_ID` | Secret | Telegram MTProto application ID used by the username search page |
-| `TELEGRAM_API_HASH` | Secret | Telegram MTProto application hash used by the username search page |
 
 LiveKit participant tokens are short-lived (10 minutes); LiveKit Cloud refreshes tokens for connected participants, and the Worker revokes tokens when a participant leaves. The bot must be an administrator in each group for reliable `getChatMember` checks. Grant only the permissions needed to post messages and inspect membership.
 
@@ -76,6 +74,6 @@ The current HTML frontend now calls the Worker API and loads the LiveKit browser
 
 ## Username search
 
-The bot's private `/start` and `/search` menu opens `username-search.html` as a Telegram Mini App. It supports 5-letter usernames, 10-letter usernames, and word-translation searches. Availability is checked using MTProto `account.checkUsername`; Bot API lookups are not treated as proof of availability.
+Username search is operated directly in the bot's private chat. The inline menu offers 5-letter names, 10-letter combinations, and Russian-word translation. Search state and already-returned names are stored per Telegram user in Durable Objects. Each result has a `Скинуть` link and a `Следующий` action. The old browser MTProto login page and per-user session endpoints have been removed.
 
-The connected user account is authorized only inside the Mini App. Login codes and 2FA passwords are not sent to the bot. MTProto storage values are encrypted with AES-GCM in a per-Telegram-user Durable Object; the encryption key is derived from the Worker bot-token secret. A user can revoke and clear the stored session from the page. The session is server-side and is never committed to Git.
+**Availability verification is intentionally fail-closed.** The Worker can only return a name as free when a separately configured `USERNAME_CHECKER_URL` endpoint responds to `POST { "username": "candidate" }` with `{ "available": true }`. Without this verifier, the bot tells users that verification is not connected and does not present generated candidates as available. The verifier must use a Telegram-supported authenticated check; ordinary Bot API lookups or guessing from public profile pages are not proof of availability.
