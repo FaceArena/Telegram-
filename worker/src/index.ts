@@ -280,13 +280,18 @@ async function handleTelegramWebhook(request: Request, env: Env): Promise<Respon
       "— Напиши в группе /create@Znonkitelegabot.",
       "",
       "Я отправлю в группу кнопку для входа. В комнате смогут общаться до 4 участников одновременно.",
+      "",
+      "Для поиска свободных username используй кнопки ниже.",
     ].join("\n");
 
     try {
       const bot = await telegramApi(env, "getMe", {}) as { username?: string };
       const keyboard = {
         inline_keyboard: [
-          [{ text: "Поиск username", web_app: { url: "https://telegram-voice-rooms.pages.dev/username-search.html" } }],
+          [
+            { text: "Поиск username", web_app: { url: "https://telegram-voice-rooms.pages.dev/username-search.html" } },
+            { text: "Фильтры", web_app: { url: "https://telegram-voice-rooms.pages.dev/username-search.html?tab=filters" } },
+          ],
           ...(bot.username ? [[{ text: "Добавить бота в группу", url: "https://t.me/" + bot.username + "?startgroup=true" }]] : []),
         ],
       };
