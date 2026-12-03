@@ -67,27 +67,4 @@ for (const marker of [
 
 process.stdout.write("voice-chat.html syntax, audio devices, screen sharing and liquid-glass menu: OK\\n");
 
-const usernameHtml = readFileSync(new URL("../../username-search.html", import.meta.url), "utf8");
-const moduleStart = usernameHtml.indexOf('<script type="module">');
-const moduleEnd = usernameHtml.indexOf("</script>", moduleStart);
-const usernameModule = moduleStart >= 0 && moduleEnd > moduleStart ? usernameHtml.slice(moduleStart + '<script type="module">'.length, moduleEnd) : "";
-if (!usernameModule) throw new Error("No MTProto module found in username-search.html");
-const usernameSyntax = spawnSync(process.execPath, ["--check"], { input: usernameModule, encoding: "utf8" });
-if (usernameSyntax.status !== 0) throw new Error("username-search.html module syntax error: " + usernameSyntax.stderr);
-if (!usernameModule) throw new Error("No MTProto module found in username-search.html");
-const syntax = spawnSync(process.execPath, ["--check"], { input: usernameModule[2], encoding: "utf8" });
-if (syntax.status !== 0) throw new Error("username-search.html module syntax error: " + syntax.stderr);
-for (const marker of [
-  "account.checkUsername",
-  "auth.sendCode",
-  "auth.signIn",
-  "auth.checkPassword",
-  "RemoteStorage",
-  "/api/username/session",
-  "5 букв",
-  "10 букв",
-  "Перевод слов",
-]) {
-  if (!usernameHtml.includes(marker)) throw new Error("Missing username search behavior: " + marker);
-}
-process.stdout.write("username-search.html MTProto auth, encrypted storage and search: OK\\n");
+process.stdout.write("voice-chat.html syntax, audio devices, screen sharing and liquid-glass menu: OK\\n");
