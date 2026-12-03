@@ -292,7 +292,9 @@ async function handleUsernameAdminRequest(request: Request, env: Env, path: stri
   }
   return json({ error: "Not found" }, 404);
 }
-\nasync function requireGroupMember(env: Env, groupId: string, userId: number): Promise<void> {
+
+
+async function requireGroupMember(env: Env, groupId: string, userId: number): Promise<void> {
   const result = await telegramApi(env, "getChatMember", { chat_id: groupId, user_id: userId });
   const status = result.status as string;
   if (status === "left" || status === "kicked" || (status === "restricted" && result.is_member !== true)) {
