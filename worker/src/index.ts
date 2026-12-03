@@ -90,7 +90,7 @@ function base64UrlToBytes(value: string): Uint8Array {
   return Uint8Array.from(binary, (char) => char.charCodeAt(0));
 }
 
-async function usernameSessionKey(env: Env, userId: number): Promise<Uint8Array> {
+async function usernameSessionKey(env: Env, userId: number): Promise<ArrayBuffer> {
   if (!env.BOT_TOKEN) throw new Error("Session encryption is not configured");
   const key = await crypto.subtle.importKey(
     "raw",
@@ -104,7 +104,7 @@ async function usernameSessionKey(env: Env, userId: number): Promise<Uint8Array>
     key,
     new TextEncoder().encode("telegram-username-session:v1:" + userId),
   );
-  return new Uint8Array(derived);
+  return derived;
 }
 
 async function encryptUsernameSession(value: string, env: Env, userId: number): Promise<string> {
