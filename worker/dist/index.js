@@ -58282,7 +58282,6 @@ async function authorizeTelegramByQr(apiId, apiHash, onQr, onPassword) {
   const client = new import_teleproto.TelegramClient(session, numericApiId, apiHash, {
     connectionRetries: 2,
     requestRetries: 1,
-    useWSS: false,
     floodSleepThreshold: 0
   });
   await client.connect();
