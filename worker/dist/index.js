@@ -551,7 +551,7 @@ async function usernameSessionKey(env, userId) {
     key,
     new TextEncoder().encode("telegram-username-session:v1:" + userId)
   );
-  return new Uint8Array(derived);
+  return derived;
 }
 async function encryptUsernameSession(value, env, userId) {
   const key = await crypto.subtle.importKey("raw", await usernameSessionKey(env, userId), { name: "AES-GCM" }, false, ["encrypt"]);
