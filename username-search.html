@@ -140,6 +140,7 @@ async function checkExistingSession(){
     const self=user.user||user;
     $("phoneStep").classList.add("hidden");$("codeStep").classList.add("hidden");$("passwordStep").classList.add("hidden");$("connectedStep").classList.remove("hidden");
     $("searchCard").classList.remove("hidden");
+    if(new URLSearchParams(location.search).get("tab")==="filters") setTimeout(()=>$("searchCard").scrollIntoView({behavior:"smooth",block:"start"}),120);
     $("accountLabel").textContent=self.username?"@"+self.username:"Подключено";
     setStatus("authStatus","Telegram подключён. Сессия хранится только на этом устройстве.","good");
     return true;
