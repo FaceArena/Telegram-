@@ -10,8 +10,15 @@ var __require = /* @__PURE__ */ ((x) => typeof require !== "undefined" ? require
   if (typeof require !== "undefined") return require.apply(this, arguments);
   throw Error('Dynamic require of "' + x + '" is not supported');
 });
+var __esm = (fn, res) => function __init() {
+  return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
+};
 var __commonJS = (cb, mod) => function __require2() {
   return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
+};
+var __export = (target, all) => {
+  for (var name in all)
+    __defProp(target, name, { get: all[name], enumerable: true });
 };
 var __copyProps = (to, from, except, desc) => {
   if (from && typeof from === "object" || typeof from === "function") {
@@ -21,6 +28,7 @@ var __copyProps = (to, from, except, desc) => {
   }
   return to;
 };
+var __reExport = (target, mod, secondTarget) => (__copyProps(target, mod, "default"), secondTarget && __copyProps(secondTarget, mod, "default"));
 var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(
   // If the importer is in node compatibility mode or this is not an ESM
   // file that has been converted to a CommonJS file using a Babel-
@@ -29,6 +37,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
   mod
 ));
+var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
 // worker/node_modules/teleproto/_virtual/_rolldown/runtime.js
 var require_runtime = __commonJS({
@@ -67,6 +76,22 @@ var require_runtime = __commonJS({
   }
 });
 
+// worker/src/username/buffer-shim.ts
+var buffer_shim_exports = {};
+__export(buffer_shim_exports, {
+  default: () => buffer_shim_default
+});
+import * as nodeBuffer from "node:buffer";
+import * as node_buffer_star from "node:buffer";
+var buffer_shim_default;
+var init_buffer_shim = __esm({
+  "worker/src/username/buffer-shim.ts"() {
+    "use strict";
+    __reExport(buffer_shim_exports, node_buffer_star);
+    buffer_shim_default = nodeBuffer;
+  }
+});
+
 // worker/node_modules/teleproto/platform/buffer/index.js
 var require_buffer = __commonJS({
   "worker/node_modules/teleproto/platform/buffer/index.js"(exports) {
@@ -74,7 +99,7 @@ var require_buffer = __commonJS({
       __esModule: { value: true },
       [Symbol.toStringTag]: { value: "Module" }
     });
-    var Buffer2 = __require("buffer").Buffer;
+    var Buffer2 = (init_buffer_shim(), __toCommonJS(buffer_shim_exports)).Buffer;
     exports.Buffer = Buffer2;
   }
 });
@@ -7346,7 +7371,7 @@ var require_utils = __commonJS({
   "worker/node_modules/smart-buffer/build/utils.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
-    var buffer_1 = __require("buffer");
+    var buffer_1 = (init_buffer_shim(), __toCommonJS(buffer_shim_exports));
     var ERRORS = {
       INVALID_ENCODING: "Invalid encoding provided. Please specify a valid encoding the internal Node.js Buffer supports.",
       INVALID_SMARTBUFFER_SIZE: "Invalid size provided. Size must be a valid integer greater than zero.",
@@ -56989,7 +57014,7 @@ var require_sync_inflate = __commonJS({
     var assert = __require("assert").ok;
     var zlib = __require("zlib");
     var util = __require("util");
-    var kMaxLength = __require("buffer").kMaxLength;
+    var kMaxLength = (init_buffer_shim(), __toCommonJS(buffer_shim_exports)).kMaxLength;
     function Inflate(opts) {
       if (!(this instanceof Inflate)) {
         return new Inflate(opts);
