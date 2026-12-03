@@ -54,7 +54,35 @@ export class RoomCoordinator extends DurableObject<RoomEnv> {
       this.ctx.storage.sql.exec(
         "CREATE TABLE IF NOT EXISTS banned_participants (user_id TEXT PRIMARY KEY, banned_at INTEGER NOT NULL)",
       );
+      this.ctx.storage.sql.exec(
+        "CREATE TABLE IF NOT EXISTS username_session_values (storage_key TEXT PRIMARY KEY, encrypted_value TEXT NOT NULL, updated_at INTEGER NOT NULL)",
+      );
     });
+  }
+
+  async getUsernameSessionValue(key: string): Promise<string | null> {
+    const row = this.ctx.storage.sql.exec<{ encryptedValue: string }>(
+      "SELECT encrypted_value AS encryptedValue FROM username_session_values WHERE storage_key = ?",
+      key,
+    ).toArray()[0];
+    return row?.encryptedValue ?? null;
+  }
+
+  async setUsernameSessionValue(key: string, encryptedValue: string): Promise<void> {
+    this.ctx.storage.sql.exec(
+      "INSERT INTO username_session_values (storage_key, encrypted_value, updated_at) VALUES (?, ?, ?) ON CONFLICT(storage_key) DO UPDATE SET encrypted_value = excluded.encrypted_value, updated_at = excluded.updated_at",
+      key,
+      encryptedValue,
+      Date.now(),
+    );
+  }
+
+  async deleteUsernameSessionValues(key?: string): Promise<void> {
+    if (key) {
+      this.ctx.storage.sql.exec("DELETE FROM username_session_values WHERE storage_key = ?", key);
+    } else {
+      this.ctx.storage.sql.exec("DELETE FROM username_session_values");
+    }
   }
 
   async createRoom(input: {
