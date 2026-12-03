@@ -307,7 +307,7 @@ async function handleUsernameCallback(env: Env, callback: NonNullable<TelegramUp
     await sendUsernameMenu(env, chatId);
     return;
   }
-  if (data.startsWith("uname:")) {
+  if (data === "uname:next") {\n    const modeState = await stub.getUsernameSearchMode(String(userId));\n    if (!modeState) { await sendUsernameMenu(env, chatId); return; }\n    const [mode, seed] = modeState.split(":", 2);\n    await runUsernameSearch(env, chatId, userId, mode, seed ?? "");\n    return;\n  }\n  if (data.startsWith("uname:")) {
     const mode = data.slice("uname:".length);
     if (!["five", "ten", "word"].includes(mode)) return;
     await stub.setUsernameSearchMode(String(userId), mode);
@@ -317,14 +317,6 @@ async function handleUsernameCallback(env: Env, callback: NonNullable<TelegramUp
     }
     await runUsernameSearch(env, chatId, userId, mode);
     return;
-  }
-  if (data === "uname:next") {
-    const mode = await stub.getUsernameSearchMode(String(userId));
-    if (!mode || mode === "word") {
-      await sendUsernameMenu(env, chatId);
-      return;
-    }
-    await runUsernameSearch(env, chatId, userId, mode);
   }
 }
 
@@ -427,7 +419,7 @@ async function handleTelegramWebhook(request: Request, env: Env): Promise<Respon
         "",
         "Выбери фильтр: 5 букв, 10 букв или перевод русского слова.",
         "Также здесь можно создать голосовую комнату: добавь бота в группу и используй /создать комнату.",
-      ].join("\\n");
+      ].join("\n");
       await telegramApi(env, "sendMessage", { chat_id: message.chat.id, text: greeting, reply_markup: { inline_keyboard: [
         [{ text: "Поиск username", callback_data: "uname:menu" }],
         [{ text: "Добавить бота в группу", url: "https://t.me/Znonkitelegabot?startgroup=true" }],
@@ -440,51 +432,11 @@ async function handleTelegramWebhook(request: Request, env: Env): Promise<Respon
       try {
         const translated = await translateSearchWord(message.text.trim());
         await telegramApi(env, "sendMessage", { chat_id: message.chat.id, text: "Перевод: " + translated + ". Проверяю варианты…" });
-        await runUsernameSearch(env, message.chat.id, message.from.id, "word", translated);
+        await searchStub.setUsernameSearchMode(String(message.from.id), "word:" + translated);\n        await runUsernameSearch(env, message.chat.id, message.from.id, "word", translated);
       } catch {
         await telegramApi(env, "sendMessage", { chat_id: message.chat.id, text: "Не удалось перевести слово. Напиши другое или выбери фильтр заново." });
       }
       return json({ ok: true });
-    }
-    return json({ ok: true });
-  }
-
-  /* legacy private-menu handler intentionally removed */
-  if (false) {
-    if (!["/start", "/search", "/поиск"].includes(command)) return json({ ok: true });
-
-    const greeting = [
-      "👋 Привет! Я помогу создать голосовую или видеокомнату прямо в Telegram.",
-      "",
-      "Чтобы начать:",
-      "— Добавь меня в свою группу.",
-      "— Выдай мне права администратора — они нужны для проверки участников и публикации комнаты.",
-      "— Напиши в группе /create@Znonkitelegabot.",
-      "",
-      "Я отправлю в группу кнопку для входа. В комнате смогут общаться до 4 участников одновременно.",
-      "",
-      "Для поиска свободных username используй кнопки ниже.",
-    ].join("\n");
-
-    try {
-      const bot = await telegramApi(env, "getMe", {}) as { username?: string };
-      const keyboard = {
-        inline_keyboard: [
-          [
-            { text: "Поиск username", web_app: { url: "https://telegram-voice-rooms.pages.dev/username-search.html" } },
-            { text: "Фильтры", web_app: { url: "https://telegram-voice-rooms.pages.dev/username-search.html?tab=filters" } },
-          ],
-          ...(bot.username ? [[{ text: "Добавить бота в группу", url: "https://t.me/" + bot.username + "?startgroup=true" }]] : []),
-        ],
-      };
-      await telegramApi(env, "sendMessage", {
-        chat_id: message.chat.id,
-        text: greeting,
-        reply_markup: keyboard,
-      });
-    } catch (error) {
-      console.error("Could not send private start greeting", error);
-      return json({ ok: false, error: "Could not send start message" }, 500);
     }
     return json({ ok: true });
   }
