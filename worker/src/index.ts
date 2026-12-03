@@ -703,7 +703,7 @@ export default {
       const webhook = await telegramApi(env, "setWebhook", {
         url: webhookUrl,
         secret_token: env.TELEGRAM_WEBHOOK_SECRET,
-        allowed_updates: ["message"],
+        allowed_updates: ["message", "callback_query"],
       });
       return json({ ok: true, commands, webhook });
     }
