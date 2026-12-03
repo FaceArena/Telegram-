@@ -1130,6 +1130,7 @@
 
     // ====================== State ======================
     let isMuted = true;
+    let isMicToggling = false;
     let isVideoOn = false;
     let selectedMicDeviceId = '';
     let selectedSpeakerDeviceId = '';
@@ -1660,24 +1661,31 @@
     document.getElementById('micBtn').addEventListener('click', async () => {
       haptic(); anim('mic', 'a-pop');
       if (!liveRoom) { showToast('Подключение к комнате ещё не готово'); return; }
+      if (isMicToggling) return;
+      isMicToggling = true;
+      const previousMuted = isMuted;
+      isMuted = !previousMuted;
+      updateMicUI();
       try {
-        document.querySelectorAll('audio.remote-audio').forEach(el => el.play?.().catch(() => {}));
-        isMuted = !isMuted;
+        if (!isMuted) {
+          // Resume remote playback directly from the user's tap (important on iOS).
+          document.querySelectorAll('audio.remote-audio').forEach(el => el.play?.().catch(() => {}));
+        }
         await liveRoom.localParticipant.setMicrophoneEnabled(
           !isMuted,
           !isMuted && selectedMicDeviceId ? { deviceId: selectedMicDeviceId } : undefined
         );
         // On some mobile WebViews, adding the local microphone track can interrupt
         // rendering of an already subscribed remote screen-share video element.
-        // Reattach the existing remote track without stopping or republishing it.
         if (!isMuted) recoverScreenSharePlayback();
-        updateMicUI();
         sendRoomHeartbeat?.();
         showToast(isMuted ? 'Микрофон выключен' : 'Микрофон включён');
       } catch (error) {
-        isMuted = !isMuted;
+        isMuted = previousMuted;
         updateMicUI();
-        showToast('Не удалось включить микрофон');
+        showToast('Не удалось изменить состояние микрофона');
+      } finally {
+        isMicToggling = false;
       }
     });
 
