@@ -300,7 +300,8 @@ async function handleTelegramWebhook(request: Request, env: Env): Promise<Respon
       try {
         const translated = await translateSearchWord(message.text.trim());
         await telegramApi(env, "sendMessage", { chat_id: message.chat.id, text: "Перевод: " + translated + ". Проверяю варианты…" });
-        await searchStub.setUsernameSearchMode(String(message.from.id), "word:" + translated);\n        await runUsernameSearch(env, message.chat.id, message.from.id, "word", translated);
+        await searchStub.setUsernameSearchMode(String(message.from.id), "word:" + translated);
+        await runUsernameSearch(env, message.chat.id, message.from.id, "word", translated);
       } catch {
         await telegramApi(env, "sendMessage", { chat_id: message.chat.id, text: "Не удалось перевести слово. Напиши другое или выбери фильтр заново." });
       }
