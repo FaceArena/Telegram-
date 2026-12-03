@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { Script } from "node:vm";
+import { spawnSync } from "node:child_process";
 
 const html = readFileSync(new URL("../../voice-chat.html", import.meta.url), "utf8");
 const inlineScripts = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)]
@@ -65,3 +66,24 @@ for (const marker of [
 }
 
 process.stdout.write("voice-chat.html syntax, audio devices, screen sharing and liquid-glass menu: OK\\n");
+
+const usernameHtml = readFileSync(new URL("../../username-search.html", import.meta.url), "utf8");
+const usernameModule = [...usernameHtml.matchAll(/<script([^>]*)>([\\s\\S]*?)<\\/script>/gi)]
+  .find((match) => /type=["']module["']/.test(match[1]));
+if (!usernameModule) throw new Error("No MTProto module found in username-search.html");
+const syntax = spawnSync(process.execPath, ["--check"], { input: usernameModule[2], encoding: "utf8" });
+if (syntax.status !== 0) throw new Error("username-search.html module syntax error: " + syntax.stderr);
+for (const marker of [
+  "account.checkUsername",
+  "auth.sendCode",
+  "auth.signIn",
+  "auth.checkPassword",
+  "RemoteStorage",
+  "/api/username/session",
+  "5 букв",
+  "10 букв",
+  "Перевод слов",
+]) {
+  if (!usernameHtml.includes(marker)) throw new Error("Missing username search behavior: " + marker);
+}
+process.stdout.write("username-search.html MTProto auth, encrypted storage and search: OK\\n");
