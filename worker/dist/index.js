@@ -178,15 +178,19 @@ var init_node_buffer_shim = __esm({
 // worker/src/username/node-module-shim.ts
 var node_module_shim_exports = {};
 __export(node_module_shim_exports, {
-  default: () => node_module_shim_default
+  builtinModules: () => builtinModules,
+  createRequire: () => createRequire,
+  default: () => node_module_shim_default,
+  isBuiltin: () => isBuiltin
 });
-import * as nativeModule from "module";
-import * as module_star from "module";
-var node_module_shim_default;
+import nativeModule from "module";
+var createRequire, builtinModules, isBuiltin, node_module_shim_default;
 var init_node_module_shim = __esm({
   "worker/src/username/node-module-shim.ts"() {
     "use strict";
-    __reExport(node_module_shim_exports, module_star);
+    createRequire = nativeModule.createRequire;
+    builtinModules = nativeModule.builtinModules;
+    isBuiltin = nativeModule.isBuiltin;
     node_module_shim_default = nativeModule;
   }
 });
